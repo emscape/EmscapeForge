@@ -1,3 +1,8 @@
+---
+name: mock-verification
+description: "Detect and prevent mock theater: mocks that behave differently from real providers, so tests pass while production fails. Use when writing or reviewing tests that mock databases, APIs or other providers, or when tests pass but production breaks."
+---
+
 # Mock Verification Detection Skill
 
 ## Purpose
