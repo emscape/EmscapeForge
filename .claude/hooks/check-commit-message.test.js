@@ -172,3 +172,39 @@ test('commitVerdict', async (t) => {
     assert.deepEqual(v.missing, ['EXPECTED:']);
   });
 });
+
+test('issue #29: several heredocs on one command line', async (t) => {
+  const GOOD = 'Fix thing\n\nWHY:\n- reason\n\nEXPECTED:\n- outcome';
+  const BAD = 'just a summary';
+
+  await t.test('stdin is the last heredoc, as in bash', () => {
+    assert.notEqual(findUnmarkedCommit(`git commit -F - <<A <<B\n${GOOD}\nA\n${BAD}\nB`), null, 'the last body (no markers) is the message');
+    assert.equal(findUnmarkedCommit(`git commit -F - <<A <<B\n${BAD}\nA\n${GOOD}\nB`), null, 'the last body (with markers) is the message');
+  });
+
+  await t.test('each body is closed by its own delimiter', () => {
+    assert.equal(findUnmarkedCommit(`git commit -F - <<'ONE' <<"TWO"\nfirst\nONE\n${GOOD}\nTWO`), null);
+    assert.equal(findUnmarkedCommit(`git commit -F - <<ONE 3<<TWO\n${GOOD}\nONE\n${BAD}\nTWO`), null, 'fd 3 is not stdin, so the first body is the message');
+  });
+
+  await t.test('a single heredoc still works, and a later command is unaffected', () => {
+    assert.equal(findUnmarkedCommit(`git commit -F - <<'EOF'\n${GOOD}\nEOF\ngit log -1`), null);
+    assert.notEqual(findUnmarkedCommit(`git commit -F - <<'EOF'\n${BAD}\nEOF\ngit log -1`), null);
+  });
+});
+
+test('PR #31 review findings: a nested heredoc does not displace the outer one', async (t) => {
+  const GOOD = 'Fix thing\n\nWHY:\n- reason\n\nEXPECTED:\n- outcome';
+  await t.test('the outer opener stays the commit\'s stdin when the inner one has no closing line', () => {
+    assert.notEqual(findUnmarkedCommit('git commit -F - <<A $(cat <<B\njust a summary\nA\n)'), null);
+  });
+
+  await t.test('a heredoc opened inside a substitution is not the commit\'s stdin', () => {
+    // In bash the inner body is read first and the outer one follows the substitution's closing line.
+    const inner = `git commit -F - <<A $(cat <<B\n${GOOD}\nB\n)\njust a summary\nA`;
+    assert.notEqual(findUnmarkedCommit(inner), null, 'the markers are in the inner body, not the commit message');
+    assert.notEqual(findUnmarkedCommit(`git commit -F - $(cat <<B\n${GOOD}\nB\n)`), null);
+    assert.equal(findUnmarkedCommit(`git commit -m "$(cat <<'EOF'\n${GOOD}\nEOF\n)"`), null, 'the usual -m form still works');
+    assert.equal(findUnmarkedCommit(`git commit -F - <<'EOF'\n${GOOD}\nEOF`), null);
+  });
+});

@@ -31,26 +31,87 @@ const DEFAULT_MARKERS = ['WHY:', 'EXPECTED:'];
 const HEREDOC_OPEN_RE = /(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))/g;
 const HEREDOC_TOKEN_RE = /__HEREDOC_(\d+)__/g;
 
+// Whether `index` is inside a `$(...)` or backtick substitution opened earlier on its line. A heredoc opened there
+// belongs to the substitution's command, not to the command around it.
+function insideSubstitution(text, index) {
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+  let depth = 0;
+  let tick = false;
+  for (let i = lineStart; i < index; i++) {
+    const ch = text[i];
+    if (ch === '\\') {
+      i++;
+    } else if (ch === "'") {
+      const close = text.indexOf("'", i + 1);
+      if (close !== -1 && close < index) i = close;
+    } else if (ch === '`') {
+      tick = !tick;
+    } else if (ch === '$' && text[i + 1] === '(') {
+      depth++;
+      i++;
+    } else if (ch === ')' && depth > 0) {
+      depth--;
+    }
+  }
+  return depth > 0 || tick;
+}
+
+// Several heredocs can be opened on one line (`git commit -F - <<A <<B`): their
+// bodies follow the line one after another, each ended by its own delimiter,
+// and bash feeds the last one to stdin.
 function liftHeredocs(command) {
   const bodies = [];
   let text = '';
   let pos = 0;
-  HEREDOC_OPEN_RE.lastIndex = 0;
-  let m;
-  while ((m = HEREDOC_OPEN_RE.exec(command)) !== null) {
-    const delimiter = m[1] ?? m[2] ?? m[3];
-    const lineEnd = command.indexOf('\n', HEREDOC_OPEN_RE.lastIndex);
+  let from = 0;
+  for (;;) {
+    HEREDOC_OPEN_RE.lastIndex = from;
+    const first = HEREDOC_OPEN_RE.exec(command);
+    if (first === null) break;
+    const lineEnd = command.indexOf('\n', first.index);
     if (lineEnd === -1) break;
+    // Every opener on this line, in order.
+    const openers = [];
+    HEREDOC_OPEN_RE.lastIndex = first.index;
+    let m;
+    while ((m = HEREDOC_OPEN_RE.exec(command)) !== null && m.index < lineEnd) {
+      openers.push({ index: m.index, end: HEREDOC_OPEN_RE.lastIndex, delimiter: m[1] ?? m[2] ?? m[3] });
+    }
+    // Openers inside a substitution mixed with openers outside it (`<<A $(cat <<B`) put the bodies in an order that
+    // isn't worked out here: the line is left as it is, so the commit's message can't be read and is not accepted.
+    const nested = openers.map((o) => insideSubstitution(command, o.index));
+    if (nested.some(Boolean) && !nested.every(Boolean)) {
+      from = lineEnd + 1;
+      continue;
+    }
+    // Read each opener's body in turn. An opener with no closing line is
+    // not a heredoc (`echo "a << b"`, or a `<<B` inside a `$(...)` whose body
+    // is written elsewhere), and neither are the ones after it: they stay as
+    // text, and the openers before it are kept, so a nested opener can't
+    // displace the outer one.
     const lines = command.slice(lineEnd + 1).split('\n');
-    // No closing line: not a heredoc after all (`echo "a << b"`), so look
-    // past it for the next one.
-    const close = lines.findIndex((line) => line.trim() === delimiter);
-    if (close === -1) continue;
-    bodies.push(lines.slice(0, close).join('\n'));
-    const bodyEnd = lineEnd + 1 + lines.slice(0, close + 1).join('\n').length;
-    text += `${command.slice(pos, m.index)}<<__HEREDOC_${bodies.length - 1}__${command.slice(HEREDOC_OPEN_RE.lastIndex, lineEnd)}`;
-    pos = bodyEnd;
-    HEREDOC_OPEN_RE.lastIndex = bodyEnd;
+    let used = 0;
+    const found = [];
+    for (const o of openers) {
+      const close = lines.slice(used).findIndex((line) => line.trim() === o.delimiter);
+      if (close === -1) break;
+      found.push(lines.slice(used, used + close).join('\n'));
+      used += close + 1;
+    }
+    if (found.length === 0) {
+      from = first.index + 2;
+      continue;
+    }
+    openers.length = found.length;
+    let cursor = pos;
+    openers.forEach((o, k) => {
+      bodies.push(found[k]);
+      text += `${command.slice(cursor, o.index)}<<__HEREDOC_${bodies.length - 1}__`;
+      cursor = o.end;
+    });
+    text += command.slice(cursor, lineEnd);
+    pos = lineEnd + 1 + lines.slice(0, used).join('\n').length;
+    from = pos;
   }
   return { text: text + command.slice(pos), bodies };
 }
@@ -120,7 +181,13 @@ function commitMessage(segment, bodies) {
   });
   const message = parts.map(expand);
   if (stdin) {
-    const fed = [...segment.matchAll(/<<__HEREDOC_(\d+)__/g)].map((m) => m[1]).find((i) => !used.has(i));
+    // Bash reads stdin from the last redirect given, and only fd 0 (`<<`, `0<<`) is stdin.
+    // A heredoc inside a substitution (`$(cat <<B ...)`) feeds that command, not this one.
+    const fed = [...segment.matchAll(/(?<!\d)0?<<__HEREDOC_(\d+)__/g)]
+      .filter((m) => !insideSubstitution(segment, m.index))
+      .map((m) => m[1])
+      .filter((i) => !used.has(i))
+      .pop();
     if (fed === undefined) return null;
     message.push(bodies[fed]);
   }

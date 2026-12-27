@@ -256,6 +256,7 @@ function shellTokens(str, { stopAtComment = false } = {}) {
   const words = [];
   let current = '';
   let inWord = false;
+  let live = false; // a `$(...)`/backtick substitution the shell will actually run is in the word
   let start = 0;
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
@@ -264,9 +265,10 @@ function shellTokens(str, { stopAtComment = false } = {}) {
       continue;
     }
     if (/\s/.test(ch)) {
-      if (inWord) words.push({ raw: str.slice(start, i), value: current });
+      if (inWord) words.push({ raw: str.slice(start, i), value: current, live });
       current = '';
       inWord = false;
+      live = false;
       continue;
     }
     if (!inWord) {
@@ -303,6 +305,7 @@ function shellTokens(str, { stopAtComment = false } = {}) {
           current += str[++j];
         } else if (str[j] === '`' || (str[j] === '$' && str[j + 1] === '(')) {
           const end = substitutionEnd(str, j);
+          live = true;
           current += str.slice(j, end);
           j = end - 1;
         } else {
@@ -313,13 +316,14 @@ function shellTokens(str, { stopAtComment = false } = {}) {
       i = j;
     } else if (ch === '`' || (ch === '$' && str[i + 1] === '(')) {
       const end = substitutionEnd(str, i);
+      live = true;
       current += str.slice(i, end);
       i = end - 1;
     } else {
       current += ch;
     }
   }
-  if (inWord) words.push({ raw: str.slice(start), value: current });
+  if (inWord) words.push({ raw: str.slice(start), value: current, live });
   return words;
 }
 
@@ -414,9 +418,10 @@ function stripLeadingWrapperPrefix(segment) {
 // remains; i/e/l take only an attached rest. Only the common options are
 // handled.
 const XARGS_COMMAND = /^(?:\S*[\\/])?xargs(?:\.exe)?(?=\s|$)\s*/;
-const XARGS_SHORT_CLUSTER = /^-([^-\s]\S*)\s*/;
-const XARGS_LONG_ARG_FLAG_COMBINED = /^--[a-z][a-z-]*=\S*\s*/;
-const XARGS_LONG_ARG_FLAG_SEPARATE = new RegExp(`^--(?:max-args|max-procs|max-lines|max-chars|delimiter|eof|arg-file)\\s+${WORD}\\s*`);
+// A quoted part of an attached value may hold spaces (`--replace='{} '`, `-E"a b"`), so values are shell words.
+const XARGS_SHORT_CLUSTER = new RegExp(`^-([^-\\s](?:[^\\s"']|"[^"]*"|'[^']*')*)\\s*`);
+const XARGS_LONG_ARG_FLAG_COMBINED = new RegExp(`^--[a-z][a-z-]*=${OPTIONAL_WORD}\\s*`);
+const XARGS_LONG_ARG_FLAG_SEPARATE = new RegExp(`^--(?:max-args|max-procs|max-lines|max-chars|delimiter|eof|arg-file|process-slot-var)\\s+${WORD}\\s*`);
 const XARGS_LONG_NO_ARG_FLAG = /^--[a-z][a-z-]*(?=\s|$)\s*/;
 const XARGS_SHORT_VALUE_LETTER = /[nPLdEsaIRJS]/;
 const XARGS_SHORT_OPTIONAL_LETTER = /[iel]/;
@@ -550,10 +555,18 @@ function toNativePath(p) {
 // `cd -`, a `$VAR`, a command substitution, or no known base.
 function resolveDirArg(base, rawArg) {
   if (base === null) return null;
-  const arg = stripSurroundingQuotes(rawArg || '~');
-  if (arg === '-' || /[$`]/.test(arg)) return null;
-  if (arg === '~') return os.homedir();
-  if (arg.startsWith('~/')) return path.join(os.homedir(), arg.slice(2));
+  const raw = rawArg || '~';
+  if (/[$`]/.test(raw)) return null;
+  // Full quote removal, as the shell does it: `ma\in` and `"ma"in` are the directory `main`.
+  const words = unquotedWords(raw);
+  if (words === null || words.length !== 1) return null;
+  const arg = words[0];
+  if (arg === '-') return null;
+  // The shell expands a tilde only when it's the first character as written: `\~`, `"~"` and `'~'` name a literal
+  // directory called `~`.
+  const tilde = raw.startsWith('~');
+  if (tilde && arg === '~') return os.homedir();
+  if (tilde && arg.startsWith('~/')) return path.join(os.homedir(), arg.slice(2));
   return path.resolve(base, toNativePath(arg));
 }
 
@@ -675,6 +688,31 @@ function stripSurroundingQuotes(token) {
 // the `&`, leaving `2>` at the end of the segment.
 const REDIRECTION = /^\d*(?:&>>?|>>?&?|>\||<&?)/;
 
+// shellWords() with, for each word, whether a command substitution in it is live (unquoted or inside double quotes) —
+// `'$(echo main)'` and `$(echo main)` pass the text on to git as it is, `$(echo main)` runs.
+function shellWordsDetailed(segment) {
+  const tokens = shellTokens(segment, { stopAtComment: true }) ?? looseShellTokens(segment);
+  const words = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const { raw, value, live } = tokens[i];
+    const redirect = raw.match(REDIRECTION);
+    if (redirect) {
+      if (redirect[0] === raw) i++;
+      continue;
+    }
+    // A redirection glued to the end of a word (`main>/dev/null`, `main> out`): the word is what comes before it.
+    const cut = unquotedRedirectIndex(raw);
+    if (cut > 0) {
+      const head = shellTokens(raw.slice(0, cut));
+      if (head && head.length === 1) words.push({ value: head[0].value, live: head[0].live });
+      if (/^(?:&>>?|>>?&?|>\||<&?)$/.test(raw.slice(cut))) i++; // the target is the next word
+      continue;
+    }
+    words.push({ value: UNQUOTED_WINDOWS_PATH.test(raw) ? raw : value, live: !!live });
+  }
+  return words;
+}
+
 // A segment's shell words after quote removal, as unquotedWords() does it:
 // `"/tmp/remote repo"` is one word, and `feat"ure"`, `$'feature'` and
 // `fe\ature` are all `feature`, so a guard comparing branch names sees what
@@ -684,18 +722,28 @@ const REDIRECTION = /^\d*(?:&>>?|>>?&?|>\||<&?)/;
 // target, as in `> out.log`) are dropped, so neither is mistaken for an
 // argument.
 function shellWords(segment) {
-  const tokens = shellTokens(segment, { stopAtComment: true }) ?? looseShellTokens(segment);
-  const words = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const { raw, value } = tokens[i];
-    const redirect = raw.match(REDIRECTION);
-    if (redirect) {
-      if (redirect[0] === raw) i++;
-      continue;
+  return shellWordsDetailed(segment).map((w) => w.value);
+}
+
+// Index of the first `<` or `>` in a raw word that is outside quotes and not escaped, or -1.
+function unquotedRedirectIndex(raw) {
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '\\') {
+      i++;
+    } else if (ch === "'") {
+      const close = raw.indexOf("'", i + 1);
+      if (close === -1) return -1;
+      i = close;
+    } else if (ch === '"') {
+      i = doubleQuoteEnd(raw, i) - 1;
+    } else if (ch === '`' || (ch === '$' && raw[i + 1] === '(')) {
+      i = substitutionEnd(raw, i) - 1;
+    } else if (ch === '<' || ch === '>') {
+      return i;
     }
-    words.push(UNQUOTED_WINDOWS_PATH.test(raw) ? raw : value);
   }
-  return words;
+  return -1;
 }
 
 // shellTokens() for a segment with an unterminated quote, which the shell
@@ -705,7 +753,7 @@ function looseShellTokens(segment) {
   const tokens = [];
   for (const raw of segment.match(new RegExp(WORD, 'g')) || []) {
     if (raw.startsWith('#')) break;
-    tokens.push({ raw, value: raw.replace(/"([^"]*)"|'([^']*)'/g, (_, dq, sq) => dq ?? sq) });
+    tokens.push({ raw, value: raw.replace(/"([^"]*)"|'([^']*)'/g, (_, dq, sq) => dq ?? sq), live: /`|\$\(/.test(raw) });
   }
   return tokens;
 }
@@ -723,27 +771,84 @@ const PUSH_SET_FLAGS = new Set(['--all', '--branches', '--mirror', '--tags']);
 // `tag <name>` folded into `refs/tags/<name>`), `sets` (any of --all,
 // --branches, --mirror, --tags) and `deletes` (--delete/-d given).
 function pushArgs(segment) {
-  const args = shellWords(segment).slice(2);
+  const { refspecInfo, remoteLive, liveOption, ...rest } = pushArgsDetailed(segment);
+  return rest;
+}
+
+// pushArgs() plus: `refspecInfo`, for each refspec its text and whether a command substitution in it will actually
+// run (`live`), as opposed to a quoted or escaped `$(` that git receives as written; `remoteLive`, the same for the
+// remote; and `liveOption`, the text of the first option word (starting with `-`) that contains a live
+// substitution, or null. Such a word can print any option (`--$(echo all)`), which isn't classified here.
+function pushArgsDetailed(segment) {
+  const args = shellWordsDetailed(segment).slice(2);
   const positional = [];
   const sets = [];
   let repo = null;
+  let repoLive = false;
+  let liveOption = null;
   let deletes = false;
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+    const arg = args[i].value;
     if (arg === '--delete' || arg === '-d') deletes = true;
     else if (PUSH_SET_FLAGS.has(arg)) sets.push(arg);
-    else if (arg === '--repo') repo = args[++i] || null;
-    else if (arg.startsWith('--repo=')) repo = arg.slice('--repo='.length) || null;
-    else if (PUSH_ARG_FLAGS.has(arg)) i++;
-    else if (!arg.startsWith('-')) positional.push(arg);
+    else if (arg === '--repo') {
+      repo = args[++i]?.value || null;
+      repoLive = !!args[i]?.live;
+    } else if (arg.startsWith('--repo=')) {
+      repo = arg.slice('--repo='.length) || null;
+      repoLive = args[i].live;
+    } else if (PUSH_ARG_FLAGS.has(arg)) i++;
+    else if (!arg.startsWith('-')) positional.push(args[i]);
+    else if (args[i].live && liveOption === null) liveOption = arg;
   }
-  const remote = repo ?? positional.shift() ?? null;
-  const refspecs = [];
+  const first = repo === null ? positional.shift() : undefined;
+  const remote = repo ?? first?.value ?? null;
+  const remoteLive = repo === null ? !!first?.live : repoLive;
+  const refspecInfo = [];
   for (let i = 0; i < positional.length; i++) {
-    if (positional[i] === 'tag' && i + 1 < positional.length) refspecs.push(`refs/tags/${positional[++i]}`);
-    else refspecs.push(positional[i]);
+    if (positional[i].value === 'tag' && i + 1 < positional.length) {
+      refspecInfo.push({ text: `refs/tags/${positional[i + 1].value}`, live: false });
+      i++;
+    } else {
+      refspecInfo.push({ text: positional[i].value, live: positional[i].live });
+    }
   }
-  return { remote, refspecs, sets, deletes };
+  return { remote, remoteLive, liveOption, refspecs: refspecInfo.map((r) => r.text), refspecInfo, sets, deletes };
+}
+
+// What a shell word that contains `$(...)` or backtick substitutions stands for, so a guard can compare a branch
+// name the way git will see it: `null` if the word has no substitution; `{ literal }` when every substitution is a
+// plain `echo`/`printf` of fixed words (`$(echo main)` is `main`); `{ unknown: true }` otherwise, since what a
+// command prints can't be known without running it.
+function commandSubstitutionRef(word) {
+  if (!/`|\$\(/.test(word)) return null;
+  let literal = '';
+  let i = 0;
+  while (i < word.length) {
+    if (word[i] === '`' || (word[i] === '$' && word[i + 1] === '(')) {
+      const end = substitutionEnd(word, i);
+      const printed = printedByFixedCommand(word.slice(i + (word[i] === '`' ? 1 : 2), end - 1));
+      if (printed === null) return { unknown: true };
+      literal += printed;
+      i = end;
+    } else {
+      literal += word[i++];
+    }
+  }
+  return { literal };
+}
+
+// The text an `echo ...` / `printf ...` of fixed words prints (no trailing newline: command substitution strips
+// it), or null if the command is anything else or its words are not fixed.
+function printedByFixedCommand(body) {
+  // Redirections, chains, pipes, subshells and comments change what is printed, so they make it unknown.
+  if (/[<>;&|()#\n]/.test(body)) return null;
+  const words = unquotedWords(body.trim());
+  if (!words || words.length < 2 || (words[0] !== 'echo' && words[0] !== 'printf')) return null;
+  const args = words.slice(1);
+  while (words[0] === 'echo' && /^-[neE]+$/.test(args[0] || '')) args.shift();
+  if (args.length === 0 || args.some((a) => /[$`\\*?[\]{}~%]/.test(a))) return null;
+  return words[0] === 'printf' && args.length !== 1 ? null : args.join(' ');
 }
 
 // A refspec's source and destination: `+feature:main` → { src: 'feature',
@@ -759,13 +864,16 @@ function splitRefspec(refspec) {
 
 module.exports = {
   commandSegments,
+  commandSubstitutionRef,
   firstPushSegment,
   isGitPush,
   normalizeSegment,
   pushArgs,
+  pushArgsDetailed,
   pushSegments,
   segmentsOf,
   shellWords,
+  shellWordsDetailed,
   splitRefspec,
   stripLeadingEnvPrefix,
   stripSurroundingQuotes,
