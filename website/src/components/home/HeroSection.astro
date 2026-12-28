@@ -1,153 +1,251 @@
 ---
+// Ember positions: horizontal offset (%), size (px), rise time (s), delay (s).
+const embers = [
+  [8, 4, 7, 0], [15, 3, 9, 2], [23, 5, 8, 4], [31, 3, 10, 1], [39, 4, 7.5, 5],
+  [47, 3, 9.5, 3], [55, 5, 8.5, 0.5], [63, 3, 7, 6], [71, 4, 10, 2.5], [79, 3, 8, 4.5],
+  [86, 5, 9, 1.5], [93, 3, 7.5, 3.5],
+];
 ---
 
-<section class="hero-section">
-  <div class="container">
+<div class="hero-outer">
+  <section class="hero-section">
+    <div class="grain" aria-hidden="true"></div>
+    <div class="embers" aria-hidden="true">
+      {embers.map(([x, size, dur, delay]) => (
+        <span style={`--x:${x}%;--s:${size}px;--d:${dur}s;--w:${delay}s`}></span>
+      ))}
+    </div>
+
     <div class="hero-content">
+      <p class="hero-badge"><span class="dot" aria-hidden="true"></span>Available for new projects from January 7</p>
+
       <p class="hero-eyebrow">EmscapeForge</p>
       <h1 class="hero-title">
-        Words, websites, and <span class="highlight">clarity</span> — built to last.
+        Websites that load <span class="hot">fast</span>.
+        Docs people <span class="hot">actually read</span>.
+        Edits that keep <span class="hot">your voice</span>.
       </h1>
       <p class="hero-subtitle">
-        Web development, technical writing, and editorial services for businesses and authors who care about getting it right.
+        Web development, technical writing, and copyediting for businesses and authors who care about getting it right.
       </p>
-      <div class="hero-buttons">
-        <a href="/services" class="button primary">See What I Do</a>
-        <a href="/portfolio" class="button secondary">View My Work</a>
-      </div>
-    </div>
-  </div>
 
-  <div class="hero-background">
-    <div class="shape shape-1"></div>
-    <div class="shape shape-2"></div>
-    <div class="shape shape-3"></div>
-  </div>
-</section>
+      <div class="hero-buttons">
+        <a href="/contact" class="button primary">Get in touch</a>
+        <a href="/portfolio" class="button secondary">See my work</a>
+      </div>
+
+      <ul class="doors">
+        <li><a href="/services#web-development"><span>I need a website</span><b aria-hidden="true">→</b></a></li>
+        <li><a href="/services#technical-writing"><span>I need documentation</span><b aria-hidden="true">→</b></a></li>
+        <li><a href="/services#copyediting"><span>I need an editor</span><b aria-hidden="true">→</b></a></li>
+      </ul>
+    </div>
+  </section>
+</div>
 
 <style lang="scss">
-  .hero-section {
-    position: relative;
-    min-height: 60vh;
-    display: flex;
-    align-items: center;
-    overflow: hidden;
-    padding: 5rem 0 4rem;
+  .hero-outer {
+    max-width: 1180px;
+    margin: 1.5rem auto 3rem;
+    padding: 0 1.25rem;
   }
 
-  .container {
+  // The panel stays dark in both light and dark mode, so the glow needs no per-theme tuning.
+  .hero-section {
     position: relative;
-    z-index: 2;
-    max-width: 800px;
+    overflow: hidden;
+    border-radius: 28px;
+    color: #f7efe8;
+    background:
+      radial-gradient(ellipse 80% 55% at 50% 118%, rgba(255, 140, 0, 0.55), transparent 70%),
+      radial-gradient(ellipse 45% 40% at 12% 112%, rgba(255, 99, 40, 0.4), transparent 70%),
+      radial-gradient(ellipse 45% 40% at 90% 112%, rgba(255, 170, 60, 0.3), transparent 70%),
+      #140f0c;
+    padding: 4.5rem 1.5rem 5rem;
+  }
+
+  .grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.16;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .embers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+
+    span {
+      position: absolute;
+      bottom: -10px;
+      left: var(--x);
+      width: var(--s);
+      height: var(--s);
+      border-radius: 50%;
+      background: #ffb347;
+      box-shadow: 0 0 8px 2px rgba(255, 140, 0, 0.7);
+      opacity: 0;
+      animation: rise var(--d) linear var(--w) infinite;
+    }
+  }
+
+  @keyframes rise {
+    0% { transform: translate(0, 0) scale(1); opacity: 0; }
+    10% { opacity: 0.9; }
+    70% { opacity: 0.6; }
+    100% { transform: translate(24px, -520px) scale(0.4); opacity: 0; }
+  }
+
+  .hero-content {
+    position: relative;
+    max-width: 880px;
+    margin: 0 auto;
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.4rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 220, 190, 0.28);
+    background: rgba(255, 255, 255, 0.04);
+    margin: 0 0 1.75rem;
+  }
+
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #46d68a;
+    box-shadow: 0 0 8px 1px rgba(70, 214, 138, 0.7);
   }
 
   .hero-eyebrow {
     font-size: 0.9rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
+    font-weight: 700;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--color-primary);
-    margin-bottom: 1rem;
+    color: #ffb347;
+    margin: 0 0 1rem;
   }
 
   .hero-title {
-    font-size: clamp(2.5rem, 5vw, 4rem);
-    line-height: 1.1;
-    margin-bottom: 1.25rem;
+    font-family: var(--font-heading);
+    font-size: clamp(2.4rem, 6vw, 4.4rem);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    font-weight: 800;
+    margin: 0 0 1.5rem;
+    color: #fff7f0;
+  }
 
-    .highlight {
-      color: var(--color-primary);
-      position: relative;
-
-      &::after {
-        content: '';
-        position: absolute;
-        bottom: 0.1em;
-        left: 0;
-        width: 100%;
-        height: 0.2em;
-        background-color: var(--color-accent);
-        opacity: 0.3;
-        z-index: -1;
-      }
-    }
+  .hot {
+    color: #ffa43a;
+    text-shadow: 0 0 28px rgba(255, 140, 0, 0.55);
   }
 
   .hero-subtitle {
-    font-size: clamp(1.1rem, 2vw, 1.35rem);
-    line-height: 1.6;
-    margin-bottom: 2.5rem;
-    opacity: 0.8;
+    font-size: clamp(1.1rem, 2vw, 1.3rem);
     max-width: 620px;
+    color: rgba(247, 239, 232, 0.82);
+    margin: 0 0 2.25rem;
   }
 
   .hero-buttons {
     display: flex;
-    gap: 1rem;
     flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 3rem;
 
     .button {
       display: inline-block;
-      padding: 0.85rem 1.75rem;
+      padding: 0.9rem 1.9rem;
       border-radius: var(--border-radius-medium);
-      font-weight: 600;
+      font-weight: 700;
       text-decoration: none;
       transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 
       &:hover {
         transform: translateY(-2px);
-        box-shadow: var(--shadow-medium);
       }
 
       &.primary {
-        background-color: var(--color-primary);
-        color: white;
+        background: #ff8c00;
+        color: #1a1209;
+        box-shadow: 0 0 24px rgba(255, 140, 0, 0.35);
+
+        &:hover {
+          box-shadow: 0 0 34px rgba(255, 140, 0, 0.6);
+        }
       }
 
       &.secondary {
-        background-color: transparent;
-        color: var(--color-text);
-        border: 2px solid var(--color-primary);
+        border: 2px solid rgba(255, 220, 190, 0.5);
+        color: #fff7f0;
+
+        &:hover {
+          border-color: #ffb347;
+        }
       }
     }
   }
 
-  .hero-background {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    overflow: hidden;
+  .doors {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+
+    @media (max-width: 720px) {
+      grid-template-columns: 1fr;
+    }
+
+    a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.1rem 1.25rem;
+      border-radius: var(--border-radius-large);
+      border: 1px solid rgba(255, 220, 190, 0.2);
+      background: rgba(20, 15, 12, 0.55);
+      backdrop-filter: blur(4px);
+      text-decoration: none;
+      color: #fff7f0;
+      font-weight: 700;
+      transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+
+      b {
+        color: #ffa43a;
+        transition: transform var(--transition-fast);
+      }
+
+      &:hover {
+        transform: translateY(-3px);
+        border-color: #ffa43a;
+        box-shadow: 0 0 22px rgba(255, 140, 0, 0.25);
+
+        b {
+          transform: translateX(4px);
+        }
+      }
+    }
   }
 
-  .shape {
-    position: absolute;
-    border-radius: 50%;
-
-    &-1 {
-      width: 400px;
-      height: 400px;
-      background-color: var(--color-primary);
-      opacity: 0.07;
-      top: -150px;
-      right: -100px;
-    }
-
-    &-2 {
-      width: 600px;
-      height: 600px;
-      background-color: var(--color-secondary);
-      opacity: 0.06;
-      bottom: -300px;
-      left: -200px;
-    }
-
-    &-3 {
-      width: 250px;
-      height: 250px;
-      background-color: var(--color-accent);
-      opacity: 0.08;
-      top: 30%;
-      right: 20%;
+  // Keep the embers as a static glow for visitors who prefer reduced motion.
+  @media (prefers-reduced-motion: reduce) {
+    .embers span {
+      animation: none;
+      opacity: 0.5;
+      bottom: 14%;
     }
   }
 </style>
