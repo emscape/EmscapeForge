@@ -15,12 +15,18 @@ import config from '../config';
           I work with businesses, authors, and organizations who need sharp execution and clear communication.
           Here's how I can help.
         </p>
+        <ul class="jump">
+          <li><a href="#web-development"><span>I need a website</span><b aria-hidden="true">↓</b></a></li>
+          <li><a href="#technical-writing"><span>I need documentation</span><b aria-hidden="true">↓</b></a></li>
+          <li><a href="#copyediting"><span>I need an editor</span><b aria-hidden="true">↓</b></a></li>
+        </ul>
       </header>
 
       <!-- Web Development -->
       <section class="service-section" id="web-development">
         <div class="service-header">
-          <h2>Web Development</h2>
+          <p class="service-eyebrow">Web Development</p>
+          <h2>Websites that load fast</h2>
         </div>
         <div class="service-body">
           <div class="service-description">
@@ -52,6 +58,7 @@ import config from '../config';
                 <li>Small businesses and nonprofits</li>
                 <li>Wedding and personal sites</li>
               </ul>
+              <a href="/contact" class="sidebar-cta">Plan a website project <b aria-hidden="true">→</b></a>
             </div>
           </div>
         </div>
@@ -62,7 +69,8 @@ import config from '../config';
       <!-- Technical Writing -->
       <section class="service-section" id="technical-writing">
         <div class="service-header">
-          <h2>Technical Writing & Documentation</h2>
+          <p class="service-eyebrow">Technical Writing & Documentation</p>
+          <h2>Docs people actually read</h2>
         </div>
         <div class="service-body">
           <div class="service-description">
@@ -93,6 +101,7 @@ import config from '../config';
                 <li>AI and emerging tech products</li>
                 <li>Teams without a dedicated technical writer</li>
               </ul>
+              <a href="/contact" class="sidebar-cta">Talk through your docs <b aria-hidden="true">→</b></a>
             </div>
           </div>
         </div>
@@ -103,7 +112,8 @@ import config from '../config';
       <!-- Copyediting & Proofreading -->
       <section class="service-section" id="copyediting">
         <div class="service-header">
-          <h2>Copyediting & Proofreading</h2>
+          <p class="service-eyebrow">Copyediting & Proofreading</p>
+          <h2>Edits that keep your voice</h2>
         </div>
         <div class="service-body">
           <div class="service-description">
@@ -134,6 +144,7 @@ import config from '../config';
                 <li>Marketing and product copy</li>
                 <li>Long-form web content</li>
               </ul>
+              <a href="/contact" class="sidebar-cta">Talk about your edit <b aria-hidden="true">→</b></a>
             </div>
           </div>
         </div>
@@ -169,12 +180,72 @@ import config from '../config';
     line-height: 1.6;
   }
 
+  .jump {
+    list-style: none;
+    margin: 2rem 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    max-width: 880px;
+
+    @media (max-width: 720px) {
+      grid-template-columns: 1fr;
+    }
+
+    a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+      border-radius: var(--border-radius-large);
+      border: 1px solid rgba(0, 0, 0, 0.1);
+      text-decoration: none;
+      color: var(--color-text);
+      font-weight: 700;
+      transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+
+      .dark-mode & {
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+
+      b {
+        color: var(--color-accent);
+        transition: transform var(--transition-fast);
+      }
+
+      &:hover {
+        transform: translateY(-3px);
+        border-color: var(--color-accent);
+        box-shadow: var(--shadow-medium);
+
+        b {
+          transform: translateY(3px);
+        }
+      }
+    }
+  }
+
+  // The header is fixed, so anchored sections need an offset to land below it.
   .service-section {
     padding: 3rem 0;
+    scroll-margin-top: calc(var(--header-height) + 1rem);
+  }
+
+  .service-eyebrow {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-primary);
+    margin: 0 0 0.5rem;
   }
 
   .service-header h2 {
-    font-size: 2rem;
+    font-size: clamp(1.9rem, 4vw, 2.6rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
     margin-bottom: 1.75rem;
     position: relative;
     display: inline-block;
@@ -182,11 +253,12 @@ import config from '../config';
     &::after {
       content: '';
       position: absolute;
-      bottom: -0.5rem;
+      bottom: -0.6rem;
       left: 0;
-      width: 50px;
-      height: 3px;
-      background-color: var(--color-primary);
+      width: 64px;
+      height: 4px;
+      border-radius: 2px;
+      background-color: var(--color-accent);
     }
   }
 
@@ -264,6 +336,34 @@ import config from '../config';
         &:last-child {
           border-bottom: none;
         }
+      }
+    }
+  }
+
+  .sidebar-cta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    padding: 0.8rem 1rem;
+    border-radius: var(--border-radius-medium);
+    background-color: var(--color-primary);
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+
+    b {
+      transition: transform var(--transition-fast);
+    }
+
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-medium);
+
+      b {
+        transform: translateX(4px);
       }
     }
   }
