@@ -2,15 +2,18 @@
 // Availability badge. Until this date it reads "from <date>"; afterwards it reads plain
 // "Available for new projects". The build picks the text, and the inline script below
 // repeats the check in the browser so a page deployed before the date still updates.
-const AVAILABLE_FROM = '2027-01-07';
+// AVAILABLE_FROM is one explicit instant (midnight Pacific, -08:00 in January), used for
+// the label, the build-time check and the browser check, so none of them depend on the
+// timezone of the build machine or the visitor.
+const AVAILABLE_FROM = '2027-01-07T00:00:00-08:00';
 const OPEN_TEXT = 'Available for new projects';
-const dateLabel = new Date(`${AVAILABLE_FROM}T00:00:00Z`).toLocaleDateString('en-US', {
+const dateLabel = new Date(AVAILABLE_FROM).toLocaleDateString('en-US', {
   month: 'long',
   day: 'numeric',
   year: 'numeric',
-  timeZone: 'UTC',
+  timeZone: 'America/Los_Angeles',
 });
-const badgeText = new Date() >= new Date(`${AVAILABLE_FROM}T00:00:00`)
+const badgeText = new Date() >= new Date(AVAILABLE_FROM)
   ? OPEN_TEXT
   : `${OPEN_TEXT} from ${dateLabel}`;
 
@@ -64,7 +67,7 @@ const embers = [
   (function () {
     var badge = document.querySelector('[data-available-from]');
     if (!badge) return;
-    var from = new Date(badge.getAttribute('data-available-from') + 'T00:00:00');
+    var from = new Date(badge.getAttribute('data-available-from'));
     if (new Date() >= from) {
       badge.querySelector('.hero-badge-text').textContent = badge.getAttribute('data-open-text');
     }
