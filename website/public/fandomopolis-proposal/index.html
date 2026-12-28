@@ -170,7 +170,7 @@
           <tr><td>Launch and two weeks of support</td><td class="num">4</td><td class="num">5</td><td class="num">7</td></tr>
           <tr><td>Project management</td><td class="num">5</td><td class="num">7</td><td class="num">10</td></tr>
           <tr><td>Hours before contingency</td><td class="num">76</td><td class="num">97</td><td class="num">136</td></tr>
-          <tr class="total"><td>Cost with 20% contingency</td><td class="num">$7,750</td><td class="num">$9,900</td><td class="num">$13,900</td></tr>
+          <tr class="total"><td>Cost with 20% contingency</td><td class="num">$7,800</td><td class="num">$9,900</td><td class="num">$13,900</td></tr>
         </tbody>
       </table>
     </div>
@@ -555,18 +555,18 @@
   var ENDPOINT = "https://script.google.com/macros/s/AKfycbxrej9sWf6uEWQXT-9jc_JhsAsd3F90Cj9Uuay4zQ21OYe6bHn36VLeG2lSl4CKEb4V/exec";
   var STORE = 'fandomopolis-estimate';
   var configured = ENDPOINT.indexOf('https://') === 0;
-  var pending = false;
   var rid = null;
-  try { rid = localStorage.getItem(STORE + '-id'); } catch (e) { rid = null; }
+  // sessionStorage, not localStorage: the draft and id end with the tab, so the next person on a shared computer starts clean.
+  try { rid = sessionStorage.getItem(STORE + '-id'); } catch (e) { rid = null; }
   if (!rid) {
     rid = 'r' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    try { localStorage.setItem(STORE + '-id', rid); } catch (e) { /* private window: a new id per visit */ }
+    try { sessionStorage.setItem(STORE + '-id', rid); } catch (e) { /* private window: a new id per visit */ }
   }
 
-  function draftSave() { try { localStorage.setItem(STORE + '-draft', JSON.stringify(collect())); } catch (e) { /* ignore */ } }
+  function draftSave() { try { sessionStorage.setItem(STORE + '-draft', JSON.stringify(collect())); } catch (e) { /* ignore */ } }
   function draftLoad() {
     try {
-      var d = localStorage.getItem(STORE + '-draft');
+      var d = sessionStorage.getItem(STORE + '-draft');
       if (d) { populate(JSON.parse(d)); refreshHelp(); return true; }
     } catch (e) { /* ignore */ }
     return false;
@@ -574,7 +574,7 @@
 
   async function save() {
     if (!configured) { setStatus('Saving is not available. Use Copy my answers and email the result.', 'warn'); return; }
-    if (saving) { pending = true; return; }
+    if (saving) return;
     saving = true; dirty = false;
     setStatus('Saving\u2026');
     try {
@@ -587,20 +587,12 @@
       setStatus('Could not save. Your answers are still on screen. Try Save now again, or use Copy my answers and email the result.', 'warn');
     }
     saving = false;
-    if (pending) { pending = false; scheduleSave(); }
   }
 
-  function scheduleSave() {
-    clearTimeout(timer);
-    timer = setTimeout(save, 1500);
-  }
-
-  form.addEventListener('input', function () {
-    refreshHelp(); draftSave(); dirty = true;
-    if (configured) { if (saving) pending = true; else scheduleSave(); }
-  });
+  // Answers leave the page only when the respondent clicks Save now.
+  form.addEventListener('input', function () { refreshHelp(); draftSave(); dirty = true; });
   form.addEventListener('submit', function (e) { e.preventDefault(); });
-  document.getElementById('saveBtn').addEventListener('click', function () { clearTimeout(timer); save(); });
+  document.getElementById('saveBtn').addEventListener('click', save);
   document.getElementById('copyBtn').addEventListener('click', function () {
     var text = asText();
     var fb = document.getElementById('fallback'), ft = document.getElementById('fallbackText');
@@ -612,7 +604,7 @@
   });
 
   buildHelp();
-  if (draftLoad()) setStatus('Your earlier answers on this device are loaded. Click Save now to send them.');
+  if (draftLoad()) setStatus('Your earlier answers from this browser tab are loaded. Click Save now to send them.');
   else if (!configured) setStatus('Saving is not available. Use Copy my answers and email the result.', 'warn');
 
 </script>
