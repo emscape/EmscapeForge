@@ -382,7 +382,7 @@
   var box = document.getElementById('opts');
   OPTIONS.forEach(function (o) {
     var l = document.createElement('label'); l.className = 'opt'; l.setAttribute('for', 'opt-' + o.id);
-    var rng = o.lo < 0 ? ('−' + Math.abs(o.hi) + ' to −' + Math.abs(o.lo) + ' hrs') : ('+' + o.lo + '–' + o.hi + ' hrs');
+    var rng = o.lo < 0 ? ('−' + Math.abs(o.lo) + ' to −' + Math.abs(o.hi) + ' hrs') : ('+' + o.lo + '–' + o.hi + ' hrs');
     l.innerHTML = '<input type="checkbox" id="opt-' + o.id + '"><span>' + o.label + '</span><span class="cost">' + rng + '</span>';
     box.appendChild(l);
   });
