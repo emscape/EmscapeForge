@@ -6,6 +6,14 @@ import helloEmilyPreview from '../assets/images/portfolio/helloemily-preview.png
 import seanCameronPreview from '../assets/images/portfolio/sean-cameron-preview.jpg';
 import gotohellmouthPreview from '../assets/images/portfolio/gotohellmouth-preview.png';
 import dapperFoxesPreview from '../assets/images/portfolio/thedapperfoxes-preview.jpg';
+import laTechCommunityPreview from '../assets/images/portfolio/latechcommunity-preview.png';
+import catcheeMonkeyCover from '../assets/images/portfolio/books/catchee-monkey.jpg';
+import rebelsWithoutAClausCover from '../assets/images/portfolio/books/rebels-without-a-claus.jpg';
+import felineFatalCover from '../assets/images/portfolio/books/feline-fatale.jpg';
+import theOfficeSpyCover from '../assets/images/portfolio/books/the-office-spy.jpg';
+import theThirdBananaCover from '../assets/images/portfolio/books/the-third-banana.jpg';
+import whenItRainsCover from '../assets/images/portfolio/books/when-it-rains.jpg';
+import alligatorHereticsCover from '../assets/images/portfolio/books/alligator-heretics.jpg';
 
 const websites = [
   {
@@ -14,6 +22,13 @@ const websites = [
     description: 'Official site for HellmouthCon, a Buffy the Vampire Slayer fan convention organized by Fandom Charities. Features ticketing integration, a full event schedule, venue map, and a personal schedule tool for attendees.',
     tags: ['Event', 'Ticketing', 'Fan Convention'],
     preview: gotohellmouthPreview
+  },
+  {
+    title: 'LA Tech Community',
+    url: 'https://latechcommunity.org',
+    description: 'Landing site for LA Tech Community, a 501(c)(3) nonprofit offering inclusive, accessible technology education in Los Angeles. Features a live upcoming-events feed pulled from local Google Developer Group chapters, volunteer sign-up, and community links.',
+    tags: ['Nonprofit', 'Community', 'Events'],
+    preview: laTechCommunityPreview
   },
   {
     title: 'Sean Cameron — Author Site',
@@ -43,6 +58,7 @@ const books = [
     title: 'Catchee Monkey',
     author: 'Sean Cameron',
     series: 'Rex & Eddie Mysteries #1',
+    cover: catcheeMonkeyCover,
     genre: 'Comedy-Mystery',
     url: 'https://sean-cameron.com/books',
     description: 'A daft noir blending classic pulp detective fiction with British humor. Two inexperienced detectives navigate murder, gangsters, and assassins.'
@@ -51,6 +67,7 @@ const books = [
     title: 'Rebels Without a Claus',
     author: 'Sean Cameron',
     series: 'Rex & Eddie #1.5',
+    cover: rebelsWithoutAClausCover,
     genre: 'Holiday Comedy-Caper',
     url: 'https://sean-cameron.com/books',
     description: 'A festive short story featuring Rex and Eddie in a holiday-themed adventure with sharp wit and comedic action.'
@@ -59,6 +76,7 @@ const books = [
     title: 'Feline Fatale',
     author: 'Sean Cameron',
     series: 'Rex & Eddie #2',
+    cover: felineFatalCover,
     genre: 'Comedy-Mystery',
     url: 'https://sean-cameron.com/books',
     description: 'Rex and Eddie search for a missing cat, encountering stalkers, nosy neighbors, and ownership disputes in a madcap romp.'
@@ -67,6 +85,7 @@ const books = [
     title: 'The Office Spy',
     author: 'Sean Cameron',
     series: 'Rex & Eddie #3',
+    cover: theOfficeSpyCover,
     genre: 'Comedy-Mystery',
     url: 'https://sean-cameron.com/books',
     description: 'Undercover as pest exterminators, the detectives hunt a corporate spy while entangled in office politics and workplace theft.'
@@ -75,6 +94,7 @@ const books = [
     title: 'The Third Banana',
     author: 'Sean Cameron',
     series: 'Rex & Eddie #4',
+    cover: theThirdBananaCover,
     genre: 'Comedy-Mystery',
     url: 'https://sean-cameron.com/books',
     description: 'Rex and Eddie compete with a professional private eye while investigating a kidnapping and confronting drug dealers.'
@@ -83,6 +103,7 @@ const books = [
     title: 'When It Rains',
     author: 'Sean Cameron',
     series: 'Rex & Eddie #5',
+    cover: whenItRainsCover,
     genre: 'Comedy-Mystery',
     url: 'https://sean-cameron.com/books',
     description: 'The detectives protect a weather reporter from a stalker, encountering suspects ranging from meteorologists to conspiracy theorists.'
@@ -91,6 +112,7 @@ const books = [
     title: 'Alligator Heretics',
     author: 'Joshua Sobel',
     series: null,
+    cover: alligatorHereticsCover,
     genre: 'Coming-of-Age Fiction',
     url: 'https://www.alligatorheretics.com',
     description: 'A coming-of-age novel about an autistic high schooler and his friends seeking answers when a classmate vanishes, with findings that challenge their deepest beliefs about faith and community.'
@@ -145,6 +167,9 @@ const books = [
         <div class="books-grid">
           {books.map(book => (
             <a href={book.url} class="book-card" target="_blank" rel="noopener noreferrer">
+              <div class="book-cover">
+                <Image src={book.cover} alt={`Cover of ${book.title} by ${book.author}`} format="webp" quality={80} />
+              </div>
               <div class="book-meta">
                 <span class="book-genre">{book.genre}</span>
                 {book.series && <span class="book-series">{book.series}</span>}
@@ -367,6 +392,24 @@ const books = [
       transform: translateY(-3px);
       box-shadow: var(--shadow-medium);
       border-color: var(--color-primary);
+    }
+  }
+
+  .book-cover {
+    height: 220px;
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    img {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: var(--border-radius-small);
     }
   }
 
