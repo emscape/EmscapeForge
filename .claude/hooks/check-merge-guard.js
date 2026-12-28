@@ -40,9 +40,25 @@
 
 const { execSync } = require('child_process');
 const { loadHookConfig } = require('./lib/hook-config.cjs');
-const { commandSegments, stripSurroundingQuotes } = require('./lib/git-command.cjs');
+const { commandSegments, commandSubstitutionRef, pushArgs, pushArgsDetailed, shellWordsDetailed, splitRefspec } = require('./lib/git-command.cjs');
 
 const PROTECTED_BRANCHES = ['master', 'main'];
+
+// What a checkout target stands for when it is built by a command substitution whose output can't be known:
+// it might be any branch, so it counts as protected.
+const DYNAMIC_BRANCH = '<command substitution>';
+const isProtected = (branch) => PROTECTED_BRANCHES.includes(branch) || branch === DYNAMIC_BRANCH;
+const describeBranch = (branch) => (branch === DYNAMIC_BRANCH ? 'a branch named by a command substitution' : `protected branch "${branch}"`);
+
+// A branch name as git will receive it: a `$(echo main)` substitution is read for what it prints, one that can't be
+// read is DYNAMIC_BRANCH.
+// `word` is `{ value, live }` from shellWordsDetailed(): a quoted or escaped `$(` is not a substitution, and an
+// unquoted result is split into fields, of which the first is the branch.
+function resolvedBranchName({ value, live }) {
+  const ref = live ? commandSubstitutionRef(value) : null;
+  if (ref === null) return value;
+  return ref.unknown ? DYNAMIC_BRANCH : ref.literal.split(/\s+/).filter(Boolean)[0] ?? '';
+}
 
 function isEnabled() {
   try {
@@ -80,87 +96,96 @@ function currentBranch(cwd) {
 // premise for exactly the case (force-creating/resetting the protected
 // branch itself) that matters most.
 function checkoutTarget(segment) {
-  const m = segment.match(/^git\s+(?:checkout|switch)\s+(.*)$/);
-  if (!m) return null;
+  if (!/^git\s+(?:checkout|switch)\s/.test(segment)) return null;
 
-  const tokens = m[1].split(/\s+/).filter(Boolean);
-  const createFlagIdx = tokens.findIndex((t) => t === '-b' || t === '-B' || t === '-c' || t === '-C');
-  if (createFlagIdx !== -1) {
-    const raw = tokens[createFlagIdx + 1];
-    // This hook sees the raw command string, quotes and all — a quoted
-    // branch name (`git switch "main"`) otherwise yields a checkout
-    // target of `"main"`, which never matches PROTECTED_BRANCHES and
-    // bypasses the implicit-push/local-merge checks for the rest of the
-    // chain.
-    return raw ? stripSurroundingQuotes(raw) : null;
+  // This hook sees the raw command string, quotes and all. shellWords()
+  // removes quotes and escapes as the shell does — a quoted or escaped
+  // branch name (`git switch "main"`, `git checkout $'main'`, `ma\in`)
+  // otherwise never matches PROTECTED_BRANCHES and bypasses the
+  // implicit-push/local-merge checks for the rest of the chain.
+  const words = shellWordsDetailed(segment);
+  const isSwitch = words[1].value === 'switch';
+  let tokens = words.slice(2);
+  // A substitution that runs can print options (`git checkout $(echo -b main)` is `git checkout -b main`), or
+  // build one (`--$(echo track)`), and which word is the target then can't be known: the target is dynamic.
+  for (const t of tokens) {
+    if (!t.live) continue;
+    const ref = commandSubstitutionRef(t.value);
+    if (ref === null) continue;
+    const optionLike = (/^-/.test(t.value) && !/^-[bBcC]/.test(t.value)) || (!ref.unknown && ref.literal.split(/\s+/).some((f) => f.startsWith('-')));
+    if (optionLike) return DYNAMIC_BRANCH;
   }
-  const raw = tokens.find((t) => !t.startsWith('-'));
-  return raw ? stripSurroundingQuotes(raw) : null;
+  const createFlagIdx = tokens.findIndex((t) => /^-[bBcC]/.test(t.value) && !t.value.startsWith('--'));
+  if (createFlagIdx !== -1) {
+    // The name is the next word (`-b main`) or attached to the flag (`-bmain`).
+    const flag = tokens[createFlagIdx];
+    const name = flag.value.length > 2 ? { value: flag.value.slice(2), live: flag.live } : tokens[createFlagIdx + 1];
+    return name ? resolvedBranchName(name) : null;
+  }
+  // `git checkout [<branch>] -- <paths>` and `git checkout .` restore files
+  // and leave HEAD where it was, so they aren't a move to another branch
+  // (`git checkout main -- app.js` stays on the current branch). `git switch`
+  // takes no paths: there `--` only ends the options, so `git switch -- main`
+  // does switch to main.
+  if (tokens.some((t) => t.value === '--')) {
+    if (!isSwitch) return null;
+    const dashDash = tokens.findIndex((t) => t.value === '--');
+    tokens = tokens.filter((_, i) => i !== dashDash);
+  }
+  const targetToken = tokens.find((t) => !t.value.startsWith('-')) || null;
+  if (targetToken === null || targetToken.value === '.') return null;
+  // `--track origin/main` creates and switches to the local branch `main`.
+  const tracking = tokens.some((t) => t.value === '-t' || t.value === '--track' || t.value.startsWith('--track='));
+  // The substitution is resolved first, so the remote prefix is removed from what it prints (`$(echo origin/main)`).
+  const resolved = resolvedBranchName(targetToken);
+  return tracking && resolved !== DYNAMIC_BRANCH ? resolved.replace(/^[^/]+\//, '') : resolved;
 }
 
-// A refspec token is `<src>:<dest>` with no spaces, and a bare branch-name
-// token (no colon) pushes a local branch of that name to a remote branch
-// of the same name. Once flags are filtered out, every remaining non-flag
-// token is checked as a candidate — not just tokens assumed to follow a
-// remote — for two reasons found in review:
-//   1. A rigid `git push <remote> <refspec>` shape (nothing else) missed
-//      `git push --force origin feature:main` and `git push origin
-//      --force feature:main` entirely, since a flag anywhere breaks a
-//      fixed-position match. Tokenizing and filtering flags, the same
-//      approach check-branch-delete-guard.js uses for --delete, closes
-//      that gap regardless of flag position.
-//   2. Requiring at least a remote + one more token missed both
-//      `git push feature:main` (remote omitted — git still resolves this
-//      via config in some setups) and, more importantly, a *plain*
-//      `git push origin master` with no colon at all, which lands commits
-//      on master just as directly as any refspec does. Checking every
-//      non-flag token — including a lone one — for either a colon-refspec
-//      or an exact match against a protected branch name closes both,
-//      erring toward blocking rather than trying to perfectly replicate
-//      git's own remote-vs-refspec argument resolution.
+// The push's arguments come from the shared pushArgs() (lib/git-command.cjs):
+// flags in any position and the values of flags such as `-o` are skipped,
+// quotes are removed, and a `#` comment or a redirection (`>/dev/null`,
+// `2>&1`) is not an argument. Every refspec is checked, not just one in a
+// fixed position. splitRefspec() drops a leading `+` (a per-refspec force)
+// and gives an empty dest (`branch:`) the src's name, as git does. A bare
+// branch name (`git push origin master`) pushes to the remote branch of the
+// same name, and `refs/heads/main` is the same branch as `main`. No
+// `src !== dest` requirement: `main:main` lands on main like any other.
+//
+// A lone colon refspec in the remote position (`git push feature:main`)
+// is checked too, erring toward blocking rather than replicating git's
+// own remote-vs-refspec resolution. A lone bare name (`git push master`)
+// is the repository argument, not a branch, so it isn't.
 function protectedRefspecPush(segment) {
   if (!/^git\s+push\b/.test(segment)) return null;
 
-  const tokens = segment.split(/\s+/); // tokens[0] === 'git', tokens[1] === 'push'
-  const nonFlags = tokens.slice(2).filter((t) => !t.startsWith('-'));
-
-  for (const rawToken of nonFlags) {
-    // This hook sees the raw command string, quotes and all — the shell
-    // hasn't stripped them yet the way it would before argv reaches git
-    // itself. `git push origin "main"` or `git push origin "feature:main"`
-    // would otherwise leave a trailing quote character on the token
-    // (`main"`), which never matches PROTECTED_BRANCHES even though the
-    // quoting changes nothing about what actually gets pushed.
-    const token = stripSurroundingQuotes(rawToken);
-    const colonIdx = token.indexOf(':');
-    if (colonIdx !== -1) {
-      let src = token.slice(0, colonIdx);
-      // An empty dest (`git push origin branch:`) means "push to a remote
-      // ref with the same name as src" — git's own default-dest behavior
-      // for a trailing-colon refspec.
-      let dest = token.slice(colonIdx + 1) || src;
-      src = src.replace(/^refs\/heads\//, '');
-      dest = dest.replace(/^refs\/heads\//, '');
-      // No `src !== dest` requirement — `git push origin main:main` (or
-      // the trailing-colon form `main:`) lands commits on main exactly as
-      // directly as any other refspec targeting it, so there's no case
-      // where src and dest being equal makes this any less a direct push
-      // to a protected branch.
-      if (PROTECTED_BRANCHES.includes(dest)) {
-        return { src, dest };
+  const { remote, remoteLive, refspecInfo, liveOption } = pushArgsDetailed(segment);
+  // An option word built by a substitution (`--$(echo all)`) can print any option, such as the all-branches flag,
+  // which isn't classified here; it is reported as dynamic.
+  if (liveOption !== null) return { src: liveOption, dest: liveOption, dynamic: true };
+  // A substitution that runs in the remote position can print the remote and the refspecs together
+  // (`$(echo origin main)`), so the words after it can't be assigned; it is reported as dynamic. A quoted or
+  // escaped `$(` is the remote's literal name.
+  if (remote && remoteLive && commandSubstitutionRef(remote) !== null) return { src: remote, dest: remote, dynamic: true };
+  // A colon in the remote position is checked too.
+  const candidates = remote && remote.includes(':') ? [{ text: remote, live: remoteLive }, ...refspecInfo] : refspecInfo;
+  for (const { text, live } of candidates) {
+    // A live `$(echo main)` is read for what it prints, and the shell splits an unquoted result into fields, each
+    // its own refspec. One whose output can't be known might name any branch, so it is reported as dynamic. A
+    // quoted or escaped `$(` is passed to git as written.
+    const ref = live ? commandSubstitutionRef(text) : null;
+    if (ref && ref.unknown) return { src: text, dest: text, dynamic: true };
+    const tokens = ref ? ref.literal.split(/\s+/).filter(Boolean) : [text];
+    // An unquoted substitution that prints nothing vanishes, which can leave the push without an explicit
+    // refspec (an implicit push of the current branch). That can't be judged here, so it is reported as dynamic.
+    if (ref && tokens.length === 0) return { src: text, dest: text, dynamic: true };
+    // A printed word that starts with `-` is an option to git (`--all`), not a refspec, and is not classified here.
+    if (ref && tokens.some((token) => token.startsWith('-'))) return { src: text, dest: text, dynamic: true };
+    for (const token of tokens) {
+      const { src, dest } = splitRefspec(token);
+      const target = dest.replace(/^refs\/heads\//, '');
+      if (PROTECTED_BRANCHES.includes(target)) {
+        return { src: src.replace(/^refs\/heads\//, ''), dest: target };
       }
-      continue;
-    }
-
-    // A bare protected-branch-name token only counts once at least a
-    // remote/repository has also been given (`git push origin master`) —
-    // a single lone token (`git push master`) is what git itself treats
-    // as the repository argument, not a branch, so there's no push of
-    // anything named master/main to react to yet. A fully-qualified
-    // `refs/heads/main` is the same branch.
-    const branch = token.replace(/^refs\/heads\//, '');
-    if (nonFlags.length >= 2 && PROTECTED_BRANCHES.includes(branch)) {
-      return { src: branch, dest: branch };
     }
   }
   return null;
@@ -180,19 +205,36 @@ function findMergeReason(fullCmd, getCurrentBranch = currentBranch) {
   const segments = parsed.map((s) => s.raw);
   const normalized = parsed.map((s) => s.normalized);
 
-  // Resolved once per command and reused by both the push and merge
-  // checks below: a branch this command chain explicitly checks out to
+  // Reused by both the push and merge checks below: the branch this command
+  // chain last checked out in a given directory before segment i
   // (textually — the actual HEAD hasn't moved yet when this hook runs),
-  // falling back to whatever branch is actually currently checked out.
-  // Lazy since a real `git rev-parse` call is only worth paying for when
-  // nothing in the command already answers the question textually.
-  const checkedOutTo = normalized
-    .map(checkoutTarget)
-    .find((target) => target && PROTECTED_BRANCHES.includes(target));
-  // Cached per directory: `git -C a push && git -C b merge x` asks two repos.
+  // falling back to whatever branch is actually checked out there. Keyed
+  // by directory, so `git -C a checkout main && git -C b push` judges b by
+  // its own branch, and in order, so `checkout main && checkout feature &&
+  // push` pushes feature. A protected checkout in a directory that can't
+  // be known (null) might be any repository, so it counts for every
+  // directory from then on.
+  const lastCheckout = new Map();
+  let unknownProtected = null;
+  const checkoutsBefore = parsed.map((s, i) => {
+    const before = { byDir: new Map(lastCheckout), unknownProtected };
+    const target = checkoutTarget(normalized[i]);
+    if (target && s.cwd !== null) lastCheckout.set(s.cwd, target);
+    if (target && s.cwd === null && isProtected(target)) unknownProtected = target;
+    return before;
+  });
+  function checkedOutTo(i, dir) {
+    const { byDir, unknownProtected: unknown } = checkoutsBefore[i];
+    const own = dir === null ? undefined : byDir.get(dir);
+    return own && isProtected(own) ? own : unknown ?? own;
+  }
+  // Lazy and cached per directory: a real `git rev-parse` call is only
+  // worth paying for when nothing in the command already answers the
+  // question textually, and `git -C a push && git -C b merge x` asks two repos.
   const branchByDir = new Map();
-  function effectiveBranch(dir) {
-    if (checkedOutTo) return checkedOutTo;
+  function effectiveBranch(i, dir) {
+    const target = checkedOutTo(i, dir);
+    if (target) return target;
     if (!branchByDir.has(dir)) branchByDir.set(dir, getCurrentBranch(dir));
     return branchByDir.get(dir);
   }
@@ -220,6 +262,9 @@ function findMergeReason(fullCmd, getCurrentBranch = currentBranch) {
     // master/main, bypassing PR + merge entirely — e.g.
     // `git push origin some-branch:master` or a plain `git push origin master`.
     const refspec = protectedRefspecPush(segment);
+    if (refspec && refspec.dynamic) {
+      return `push refspec \`${refspec.dest}\` is built by a command substitution, so the branch it names can't be checked — name the branch — matched: ${segments[i]}`;
+    }
     if (refspec) {
       const detail = refspec.src === refspec.dest
         ? `pushes directly to protected branch "${refspec.dest}"`
@@ -231,33 +276,32 @@ function findMergeReason(fullCmd, getCurrentBranch = currentBranch) {
     // `git switch main && git push origin`. protectedRefspecPush() only
     // catches an explicit mention of a protected branch, so this implicit
     // form landed commits on master/main completely undetected. Only
-    // applies when nothing explicit was given (nonFlags.length <= 1):
+    // applies when nothing explicit was given (no refspecs):
     // an explicit branch/refspec naming a *different* branch (e.g.
     // `git push origin some-other-branch` while sitting on master) is a
     // deliberate, legitimate push of something else and shouldn't be
     // swept in just because HEAD happens to be on a protected branch.
     if (/^git\s+push\b/.test(segment)) {
-      const tokens = segment.split(/\s+/);
-      const rest = tokens.slice(2);
-      // --all/--mirror push every local branch (or the whole repo,
-      // including local master/main if either exists) to the remote,
+      const { refspecs, sets } = pushArgs(segment);
+      // --all/--branches/--mirror push every local branch (or the whole
+      // repo, including local master/main if either exists) to the remote,
       // regardless of which branch is currently checked out — unlike an
       // ordinary implicit push, this isn't gated on the current branch
       // being protected at all, since it can land commits on master/main
       // even when run from an unrelated feature branch. Blocked
-      // unconditionally whenever either flag is present, matching this
+      // unconditionally whenever any of them is present, matching this
       // hook's stated "err toward blocking" direction.
-      if (rest.includes('--all') || rest.includes('--mirror')) {
-        return `push includes --all/--mirror, which can update protected branches regardless of the current branch — matched: ${segments[i]}`;
+      if (sets.some((flag) => flag !== '--tags')) {
+        return `push includes ${sets.filter((flag) => flag !== '--tags').join('/')}, which can update protected branches regardless of the current branch — matched: ${segments[i]}`;
       }
-      const nonFlags = rest.filter((t) => !t.startsWith('-'));
-      if (nonFlags.length <= 1) {
-        if (parsed[i].cwd === null && !checkedOutTo) {
+      // `--tags` with no refspec pushes only tags, not the current branch.
+      if (refspecs.length === 0 && sets.length === 0) {
+        if (parsed[i].cwd === null && !checkedOutTo(i, null)) {
           return `implicit push (no explicit branch/refspec given) in a repository this guard can't determine (e.g. \`cd "$VAR"\`), so its current branch can't be checked — name the branch or use a literal path — matched: ${segments[i]}`;
         }
-        const branch = effectiveBranch(parsed[i].cwd);
-        if (branch && PROTECTED_BRANCHES.includes(branch)) {
-          return `implicit push (no explicit branch/refspec given) while on protected branch "${branch}" — matched: ${segments[i]}`;
+        const branch = effectiveBranch(i, parsed[i].cwd);
+        if (branch && isProtected(branch)) {
+          return `implicit push (no explicit branch/refspec given) while on ${describeBranch(branch)} — matched: ${segments[i]}`;
         }
       }
     }
@@ -267,12 +311,12 @@ function findMergeReason(fullCmd, getCurrentBranch = currentBranch) {
   // protected branch.
   for (let i = 0; i < normalized.length; i++) {
     if (!/^git\s+merge\b/.test(normalized[i])) continue;
-    if (parsed[i].cwd === null && !checkedOutTo) {
+    if (parsed[i].cwd === null && !checkedOutTo(i, null)) {
       return `local \`git merge\` in a repository this guard can't determine (e.g. \`cd "$VAR"\`), so its current branch can't be checked — use a literal path`;
     }
-    const branch = effectiveBranch(parsed[i].cwd);
-    if (branch && PROTECTED_BRANCHES.includes(branch)) {
-      return `local \`git merge\` on protected branch "${branch}"`;
+    const branch = effectiveBranch(i, parsed[i].cwd);
+    if (branch && isProtected(branch)) {
+      return `local \`git merge\` on ${describeBranch(branch)}`;
     }
   }
 

@@ -82,6 +82,48 @@ function substitutionEnd(str, i) {
   return str.length;
 }
 
+// Index just past the closing `'` of an ANSI-C quoted string (`$'...'`)
+// opening at `i`, or the end of `str` if unterminated. Unlike plain single
+// quotes, a backslash escapes the next character, so `\'` doesn't end it.
+function ansiCQuoteEnd(str, i) {
+  for (let j = i + 2; j < str.length; j++) {
+    if (str[j] === '\\') j++;
+    else if (str[j] === "'") return j + 1;
+  }
+  return str.length;
+}
+
+// `$'...'` escapes and what they stand for. Others (`\xHH`, octal) are kept
+// as written, which can only make a word harder to recognise, not easier.
+const ANSI_C_ESCAPES = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+
+// Numeric ANSI-C escapes, as bash reads them: `\xHH` (1-2 hex digits),
+// `\nnn` (1-3 octal), `\uHHHH` (1-4 hex) and `\UHHHHHHHH` (1-8 hex).
+const ANSI_C_NUMERIC = [
+  { re: /^x([0-9a-fA-F]{1,2})/, base: 16 },
+  { re: /^([0-7]{1,3})/, base: 8 },
+  { re: /^u([0-9a-fA-F]{1,4})/, base: 16 },
+  { re: /^U([0-9a-fA-F]{1,8})/, base: 16 },
+];
+
+// The ANSI-C escape after the backslash at `str[i - 1]`: `{ text, end }`,
+// `end` being the index just past it. An escape bash doesn't decode
+// (`\xzz`, `\q`) is kept as written, backslash included.
+function ansiCEscape(str, i) {
+  const ch = str[i];
+  if (ch in ANSI_C_ESCAPES) return { text: ANSI_C_ESCAPES[ch], end: i + 1 };
+  const rest = str.slice(i, i + 9);
+  for (const { re, base } of ANSI_C_NUMERIC) {
+    const m = rest.match(re);
+    if (!m) continue;
+    const code = parseInt(m[1], base);
+    // Above U+10FFFF there's no character; kept as written, like bash.
+    if (code > 0x10ffff) break;
+    return { text: String.fromCodePoint(base === 8 ? code & 0xff : code), end: i + m[0].length };
+  }
+  return { text: `\\${ch}`, end: i + 1 };
+}
+
 // Index just past a quoted string, an escaped character, or a command
 // substitution opening at `i` — text that goes into a segment whole and is
 // never split — or -1 if `i` opens none of those. Single quotes are fully
@@ -89,6 +131,7 @@ function substitutionEnd(str, i) {
 function unsplittableEnd(str, i) {
   const ch = str[i];
   if (ch === '\\') return Math.min(i + 2, str.length);
+  if (ch === '$' && str[i + 1] === "'") return ansiCQuoteEnd(str, i);
   if (ch === "'") {
     const close = str.indexOf("'", i + 1);
     return close === -1 ? str.length : close + 1;
@@ -194,6 +237,130 @@ function unwrapShellDashC(segment) {
   return quoteChar === '"' ? content.replace(/\\(["\\$`])/g, '$1') : content;
 }
 
+// `str` split into shell words with quote removal applied, as the shell
+// does before running a command: `e"va"l` → `eval`, `\eval` → `eval`,
+// `"a \"b\""` → `a "b"`, `$'a\tb'` → `a<tab>b`, and a backslash-newline
+// line continuation is removed. `$(...)` and backtick substitutions are
+// copied through unchanged, to be parsed later. Null if a quote is
+// unterminated.
+function unquotedWords(str) {
+  const tokens = shellTokens(str);
+  return tokens && tokens.map((t) => t.value);
+}
+
+// unquotedWords() as `{ raw, value }` pairs, `raw` being the word as
+// written. With `stopAtComment`, an unquoted `#` starting a word ends the
+// words, as it does for the shell, so a quote inside the comment can't
+// leave one unterminated.
+function shellTokens(str, { stopAtComment = false } = {}) {
+  const words = [];
+  let current = '';
+  let inWord = false;
+  let live = false; // a `$(...)`/backtick substitution the shell will actually run is in the word
+  let start = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === '\\' && str[i + 1] === '\n') {
+      i++;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (inWord) words.push({ raw: str.slice(start, i), value: current, live });
+      current = '';
+      inWord = false;
+      live = false;
+      continue;
+    }
+    if (!inWord) {
+      if (stopAtComment && ch === '#') return words;
+      start = i;
+    }
+    inWord = true;
+    if (ch === '\\') {
+      if (i + 1 < str.length) current += str[++i];
+    } else if (ch === '$' && str[i + 1] === "'") {
+      let j = i + 2;
+      for (; j < str.length && str[j] !== "'"; j++) {
+        if (str[j] === '\\' && j + 1 < str.length) {
+          const { text, end } = ansiCEscape(str, j + 1);
+          current += text;
+          j = end - 1;
+        } else {
+          current += str[j];
+        }
+      }
+      if (j >= str.length) return null;
+      i = j;
+    } else if (ch === "'") {
+      const close = str.indexOf("'", i + 1);
+      if (close === -1) return null;
+      current += str.slice(i + 1, close);
+      i = close;
+    } else if (ch === '"') {
+      let j = i + 1;
+      for (; j < str.length && str[j] !== '"'; j++) {
+        if (str[j] === '\\' && str[j + 1] === '\n') {
+          j++;
+        } else if (str[j] === '\\' && /["\\$`]/.test(str[j + 1] || '')) {
+          current += str[++j];
+        } else if (str[j] === '`' || (str[j] === '$' && str[j + 1] === '(')) {
+          const end = substitutionEnd(str, j);
+          live = true;
+          current += str.slice(j, end);
+          j = end - 1;
+        } else {
+          current += str[j];
+        }
+      }
+      if (j >= str.length) return null;
+      i = j;
+    } else if (ch === '`' || (ch === '$' && str[i + 1] === '(')) {
+      const end = substitutionEnd(str, i);
+      live = true;
+      current += str.slice(i, end);
+      i = end - 1;
+    } else {
+      current += ch;
+    }
+  }
+  if (inWord) words.push({ raw: str.slice(start), value: current, live });
+  return words;
+}
+
+// `eval ARGS...` runs its arguments, after quote removal and joined by
+// spaces, as a command line. Returns that inner string, or null if
+// `segment` isn't an eval or a quote is unterminated. Leading `eval` words
+// (and `--`) are skipped in a loop, not by recursion, so a very long
+// `eval eval eval ...` chain can't overflow the stack.
+function unwrapEval(segment) {
+  const words = unquotedWords(segment);
+  if (words === null || words[0] !== 'eval') return null;
+  let i = 0;
+  while (words[i] === 'eval') {
+    i++;
+    if (words[i] === '--') i++;
+  }
+  return words.slice(i).join(' ');
+}
+
+// A quoted or backslash-escaped leading word (`"eval"`, `'sudo'`, `g\it`,
+// `'-r'`) → its unquoted spelling, since that's what the shell looks up or
+// passes on. A word that unquotes to something containing whitespace is left
+// alone: no wrapper or option is spelled that way, and a quoted path with
+// spaces is handled by stripCommandPathPrefix(). So is an unquoted Windows
+// path (`C:\Git\bin\git.exe`, `.\gh.exe`), whose backslashes are separators
+// as written, not escapes.
+const LEADING_WORD = new RegExp(`^${WORD}`);
+const UNQUOTED_WINDOWS_PATH = /^(?:[A-Za-z]:|\.{1,2})\\[^"']*$/;
+
+function unquoteLeadingWord(segment) {
+  const m = segment.match(LEADING_WORD);
+  if (!m || !/[\\"']/.test(m[0]) || UNQUOTED_WINDOWS_PATH.test(m[0])) return segment;
+  const words = unquotedWords(m[0]);
+  if (words === null || words.length !== 1 || /\s/.test(words[0])) return segment;
+  return words[0] + segment.slice(m[0].length);
+}
+
 // A leading `env` (bare or path-qualified, with its own flags) and any
 // number of `VAR=value` assignments — `GIT_SSH_COMMAND="ssh -vv" git push`
 // is the same push.
@@ -209,7 +376,7 @@ function stripLeadingEnvPrefix(segment) {
   let prev;
   do {
     prev = s;
-    s = s
+    s = unquoteLeadingWord(s)
       .replace(ENV_END_OPTIONS, '')
       .replace(ENV_ARG_FLAG_COMBINED, '')
       .replace(ENV_ARG_FLAG_SEPARATE, '')
@@ -235,10 +402,60 @@ function stripLeadingWrapperPrefix(segment) {
   do {
     prev = s;
     if (m[1] === 'sudo') {
-      s = s.replace(SUDO_ARG_FLAG, '').replace(SUDO_NO_ARG_FLAG, '');
+      s = unquoteLeadingWord(s).replace(SUDO_ARG_FLAG, '').replace(SUDO_NO_ARG_FLAG, '');
     } else if (m[1] === 'command') {
-      s = s.replace(COMMAND_NO_ARG_FLAG, '');
+      s = unquoteLeadingWord(s).replace(COMMAND_NO_ARG_FLAG, '');
     }
+  } while (s !== prev);
+  return s;
+}
+
+// `xargs [options] COMMAND ...` runs COMMAND, so the word and its own
+// options are dropped and COMMAND (placeholders and all) is what's checked.
+// Short options may be clustered getopt-style (`-rn1`, `-0I {}`): letters
+// are walked in turn, and a value-taking letter (n P L d E s a I, and R J S
+// from GNU/BSD) takes the rest of the token, or the next token if none
+// remains; i/e/l take only an attached rest. Only the common options are
+// handled.
+const XARGS_COMMAND = /^(?:\S*[\\/])?xargs(?:\.exe)?(?=\s|$)\s*/;
+// A quoted part of an attached value may hold spaces (`--replace='{} '`, `-E"a b"`), so values are shell words.
+const XARGS_SHORT_CLUSTER = new RegExp(`^-([^-\\s](?:[^\\s"']|"[^"]*"|'[^']*')*)\\s*`);
+const XARGS_LONG_ARG_FLAG_COMBINED = new RegExp(`^--[a-z][a-z-]*=${OPTIONAL_WORD}\\s*`);
+const XARGS_LONG_ARG_FLAG_SEPARATE = new RegExp(`^--(?:max-args|max-procs|max-lines|max-chars|delimiter|eof|arg-file|process-slot-var)\\s+${WORD}\\s*`);
+const XARGS_LONG_NO_ARG_FLAG = /^--[a-z][a-z-]*(?=\s|$)\s*/;
+const XARGS_SHORT_VALUE_LETTER = /[nPLdEsaIRJS]/;
+const XARGS_SHORT_OPTIONAL_LETTER = /[iel]/;
+const NEXT_WORD = new RegExp(`^${WORD}\\s*`);
+
+// `s` minus one leading short-option cluster (and the next word, if the
+// cluster ends in a value-taking letter), or unchanged if there is none.
+function stripXargsShortCluster(s) {
+  const m = s.match(XARGS_SHORT_CLUSTER);
+  if (!m) return s;
+  const rest = s.slice(m[0].length);
+  const letters = m[1];
+  for (let i = 0; i < letters.length; i++) {
+    if (XARGS_SHORT_OPTIONAL_LETTER.test(letters[i])) return rest;
+    if (XARGS_SHORT_VALUE_LETTER.test(letters[i])) {
+      return i < letters.length - 1 ? rest : rest.replace(NEXT_WORD, '');
+    }
+  }
+  return rest;
+}
+
+function stripLeadingXargs(segment) {
+  if (!XARGS_COMMAND.test(segment)) return segment;
+  let s = segment.replace(XARGS_COMMAND, '');
+  let prev;
+  do {
+    prev = s;
+    s = stripXargsShortCluster(
+      unquoteLeadingWord(s)
+        .replace(ENV_END_OPTIONS, '')
+        .replace(XARGS_LONG_ARG_FLAG_COMBINED, '')
+        .replace(XARGS_LONG_ARG_FLAG_SEPARATE, '')
+        .replace(XARGS_LONG_NO_ARG_FLAG, ''),
+    );
   } while (s !== prev);
   return s;
 }
@@ -254,13 +471,13 @@ function stripLeadingControlFlow(segment) {
 }
 
 // Env prefixes, sudo/command/exec wrappers, and control-flow words, in any
-// mix and order.
+// mix and order, each command word unquoted first.
 function stripPrefixes(segment) {
   let s = segment;
   let prev;
   do {
     prev = s;
-    s = stripLeadingWrapperPrefix(stripLeadingEnvPrefix(stripLeadingControlFlow(s)));
+    s = stripLeadingXargs(stripLeadingWrapperPrefix(stripLeadingEnvPrefix(stripLeadingControlFlow(unquoteLeadingWord(s)))));
   } while (s !== prev);
   return s;
 }
@@ -338,10 +555,18 @@ function toNativePath(p) {
 // `cd -`, a `$VAR`, a command substitution, or no known base.
 function resolveDirArg(base, rawArg) {
   if (base === null) return null;
-  const arg = stripSurroundingQuotes(rawArg || '~');
-  if (arg === '-' || /[$`]/.test(arg)) return null;
-  if (arg === '~') return os.homedir();
-  if (arg.startsWith('~/')) return path.join(os.homedir(), arg.slice(2));
+  const raw = rawArg || '~';
+  if (/[$`]/.test(raw)) return null;
+  // Full quote removal, as the shell does it: `ma\in` and `"ma"in` are the directory `main`.
+  const words = unquotedWords(raw);
+  if (words === null || words.length !== 1) return null;
+  const arg = words[0];
+  if (arg === '-') return null;
+  // The shell expands a tilde only when it's the first character as written: `\~`, `"~"` and `'~'` name a literal
+  // directory called `~`.
+  const tilde = raw.startsWith('~');
+  if (tilde && arg === '~') return os.homedir();
+  if (tilde && arg.startsWith('~/')) return path.join(os.homedir(), arg.slice(2));
   return path.resolve(base, toNativePath(arg));
 }
 
@@ -388,11 +613,25 @@ function gitDir(segment, base) {
 // A `cd` inside a shell wrapper doesn't carry out of it, as in a real shell.
 function commandSegments(fullCmd, startDir = process.cwd()) {
   const out = [];
+  walkSegments(fullCmd, startDir, out);
+  return out;
+}
+
+// Appends fullCmd's segments to `out`; returns the directory it ends in. A
+// `bash -c` runs in a subprocess, so its `cd` stays inside it; `eval` runs in
+// the current shell, so its `cd` carries on to what follows.
+function walkSegments(fullCmd, startDir, out) {
   let dir = startDir;
   for (const raw of segmentsOf(fullCmd)) {
-    const inner = unwrapShellDashC(stripPrefixes(raw));
-    if (inner !== null) {
-      out.push(...commandSegments(inner, dir));
+    const stripped = stripPrefixes(raw);
+    const dashC = unwrapShellDashC(stripped);
+    if (dashC !== null) {
+      walkSegments(dashC, dir, out);
+      continue;
+    }
+    const evalInner = unwrapEval(stripped);
+    if (evalInner !== null) {
+      dir = walkSegments(evalInner, dir, out);
       continue;
     }
     for (const body of substitutionsOf(raw)) {
@@ -407,21 +646,23 @@ function commandSegments(fullCmd, startDir = process.cwd()) {
     }
     out.push({ raw, normalized, cwd: gitDir(raw, dir) });
   }
-  return out;
+  return dir;
 }
 
-// The first `git push` in the command, as a commandSegments() entry, or
+// Every `git push` in the command, in order, as commandSegments() entries
+// plus `dir`: the directory that push runs in if it can be determined and
+// exists, otherwise null. A chain can push several repos, so a hook that
+// checks a push checks each one here, not only the first.
+function pushSegments(fullCmd, startDir = process.cwd()) {
+  return commandSegments(fullCmd, startDir)
+    .filter((s) => /^git\s+push(?:\s|$)/.test(s.normalized))
+    .map((s) => ({ ...s, dir: s.cwd !== null && fs.existsSync(s.cwd) ? s.cwd : null }));
+}
+
+// The first `git push` in the command, as a pushSegments() entry, or
 // undefined if there is none.
 function firstPushSegment(fullCmd, startDir = process.cwd()) {
-  return commandSegments(fullCmd, startDir).find((s) => /^git\s+push(?:\s|$)/.test(s.normalized));
-}
-
-// The directory the first `git push` in the command runs in, if it can be
-// determined and exists; otherwise null.
-function pushTargetDir(fullCmd, startDir = process.cwd()) {
-  const push = firstPushSegment(fullCmd, startDir);
-  if (!push || push.cwd === null) return null;
-  return fs.existsSync(push.cwd) ? push.cwd : null;
+  return pushSegments(fullCmd, startDir)[0];
 }
 
 // True if any command in the string is an actual `git push`.
@@ -442,13 +683,79 @@ function stripSurroundingQuotes(token) {
   return token;
 }
 
-// A segment's shell words with their quotes removed: `"/tmp/remote repo"`
-// is one word, and `feat"ure"` is `feature`. Backslash escapes and
-// expansions are left as written.
+// A redirection word: `>`, `>>`, `2>`, `&>`, `<`, with or without its
+// target attached (`>/dev/null`, `2>&1`). segmentsOf() splits `2>&1` at
+// the `&`, leaving `2>` at the end of the segment.
+const REDIRECTION = /^\d*(?:&>>?|>>?&?|>\||<&?)/;
+
+// shellWords() with, for each word, whether a command substitution in it is live (unquoted or inside double quotes) —
+// `'$(echo main)'` and `$(echo main)` pass the text on to git as it is, `$(echo main)` runs.
+function shellWordsDetailed(segment) {
+  const tokens = shellTokens(segment, { stopAtComment: true }) ?? looseShellTokens(segment);
+  const words = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const { raw, value, live } = tokens[i];
+    const redirect = raw.match(REDIRECTION);
+    if (redirect) {
+      if (redirect[0] === raw) i++;
+      continue;
+    }
+    // A redirection glued to the end of a word (`main>/dev/null`, `main> out`): the word is what comes before it.
+    const cut = unquotedRedirectIndex(raw);
+    if (cut > 0) {
+      const head = shellTokens(raw.slice(0, cut));
+      if (head && head.length === 1) words.push({ value: head[0].value, live: head[0].live });
+      if (/^(?:&>>?|>>?&?|>\||<&?)$/.test(raw.slice(cut))) i++; // the target is the next word
+      continue;
+    }
+    words.push({ value: UNQUOTED_WINDOWS_PATH.test(raw) ? raw : value, live: !!live });
+  }
+  return words;
+}
+
+// A segment's shell words after quote removal, as unquotedWords() does it:
+// `"/tmp/remote repo"` is one word, and `feat"ure"`, `$'feature'` and
+// `fe\ature` are all `feature`, so a guard comparing branch names sees what
+// the shell will pass to git. An unquoted Windows path (`C:\repos\x`) keeps
+// its backslashes, as in normalizeSegment(). Expansions are left as
+// written. A `#` comment ends the words, and redirections (and a detached
+// target, as in `> out.log`) are dropped, so neither is mistaken for an
+// argument.
 function shellWords(segment) {
-  return (segment.match(new RegExp(WORD, 'g')) || []).map((word) =>
-    word.replace(/"([^"]*)"|'([^']*)'/g, (_, dq, sq) => dq ?? sq)
-  );
+  return shellWordsDetailed(segment).map((w) => w.value);
+}
+
+// Index of the first `<` or `>` in a raw word that is outside quotes and not escaped, or -1.
+function unquotedRedirectIndex(raw) {
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '\\') {
+      i++;
+    } else if (ch === "'") {
+      const close = raw.indexOf("'", i + 1);
+      if (close === -1) return -1;
+      i = close;
+    } else if (ch === '"') {
+      i = doubleQuoteEnd(raw, i) - 1;
+    } else if (ch === '`' || (ch === '$' && raw[i + 1] === '(')) {
+      i = substitutionEnd(raw, i) - 1;
+    } else if (ch === '<' || ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// shellTokens() for a segment with an unterminated quote, which the shell
+// would reject before running anything: split on whitespace outside
+// matched quotes, removing only those quotes.
+function looseShellTokens(segment) {
+  const tokens = [];
+  for (const raw of segment.match(new RegExp(WORD, 'g')) || []) {
+    if (raw.startsWith('#')) break;
+    tokens.push({ raw, value: raw.replace(/"([^"]*)"|'([^']*)'/g, (_, dq, sq) => dq ?? sq), live: /`|\$\(/.test(raw) });
+  }
+  return tokens;
 }
 
 // `git push` options whose value is the next word, so it isn't mistaken
@@ -464,27 +771,84 @@ const PUSH_SET_FLAGS = new Set(['--all', '--branches', '--mirror', '--tags']);
 // `tag <name>` folded into `refs/tags/<name>`), `sets` (any of --all,
 // --branches, --mirror, --tags) and `deletes` (--delete/-d given).
 function pushArgs(segment) {
-  const args = shellWords(segment).slice(2);
+  const { refspecInfo, remoteLive, liveOption, ...rest } = pushArgsDetailed(segment);
+  return rest;
+}
+
+// pushArgs() plus: `refspecInfo`, for each refspec its text and whether a command substitution in it will actually
+// run (`live`), as opposed to a quoted or escaped `$(` that git receives as written; `remoteLive`, the same for the
+// remote; and `liveOption`, the text of the first option word (starting with `-`) that contains a live
+// substitution, or null. Such a word can print any option (`--$(echo all)`), which isn't classified here.
+function pushArgsDetailed(segment) {
+  const args = shellWordsDetailed(segment).slice(2);
   const positional = [];
   const sets = [];
   let repo = null;
+  let repoLive = false;
+  let liveOption = null;
   let deletes = false;
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+    const arg = args[i].value;
     if (arg === '--delete' || arg === '-d') deletes = true;
     else if (PUSH_SET_FLAGS.has(arg)) sets.push(arg);
-    else if (arg === '--repo') repo = args[++i] || null;
-    else if (arg.startsWith('--repo=')) repo = arg.slice('--repo='.length) || null;
-    else if (PUSH_ARG_FLAGS.has(arg)) i++;
-    else if (!arg.startsWith('-')) positional.push(arg);
+    else if (arg === '--repo') {
+      repo = args[++i]?.value || null;
+      repoLive = !!args[i]?.live;
+    } else if (arg.startsWith('--repo=')) {
+      repo = arg.slice('--repo='.length) || null;
+      repoLive = args[i].live;
+    } else if (PUSH_ARG_FLAGS.has(arg)) i++;
+    else if (!arg.startsWith('-')) positional.push(args[i]);
+    else if (args[i].live && liveOption === null) liveOption = arg;
   }
-  const remote = repo ?? positional.shift() ?? null;
-  const refspecs = [];
+  const first = repo === null ? positional.shift() : undefined;
+  const remote = repo ?? first?.value ?? null;
+  const remoteLive = repo === null ? !!first?.live : repoLive;
+  const refspecInfo = [];
   for (let i = 0; i < positional.length; i++) {
-    if (positional[i] === 'tag' && i + 1 < positional.length) refspecs.push(`refs/tags/${positional[++i]}`);
-    else refspecs.push(positional[i]);
+    if (positional[i].value === 'tag' && i + 1 < positional.length) {
+      refspecInfo.push({ text: `refs/tags/${positional[i + 1].value}`, live: false });
+      i++;
+    } else {
+      refspecInfo.push({ text: positional[i].value, live: positional[i].live });
+    }
   }
-  return { remote, refspecs, sets, deletes };
+  return { remote, remoteLive, liveOption, refspecs: refspecInfo.map((r) => r.text), refspecInfo, sets, deletes };
+}
+
+// What a shell word that contains `$(...)` or backtick substitutions stands for, so a guard can compare a branch
+// name the way git will see it: `null` if the word has no substitution; `{ literal }` when every substitution is a
+// plain `echo`/`printf` of fixed words (`$(echo main)` is `main`); `{ unknown: true }` otherwise, since what a
+// command prints can't be known without running it.
+function commandSubstitutionRef(word) {
+  if (!/`|\$\(/.test(word)) return null;
+  let literal = '';
+  let i = 0;
+  while (i < word.length) {
+    if (word[i] === '`' || (word[i] === '$' && word[i + 1] === '(')) {
+      const end = substitutionEnd(word, i);
+      const printed = printedByFixedCommand(word.slice(i + (word[i] === '`' ? 1 : 2), end - 1));
+      if (printed === null) return { unknown: true };
+      literal += printed;
+      i = end;
+    } else {
+      literal += word[i++];
+    }
+  }
+  return { literal };
+}
+
+// The text an `echo ...` / `printf ...` of fixed words prints (no trailing newline: command substitution strips
+// it), or null if the command is anything else or its words are not fixed.
+function printedByFixedCommand(body) {
+  // Redirections, chains, pipes, subshells and comments change what is printed, so they make it unknown.
+  if (/[<>;&|()#\n]/.test(body)) return null;
+  const words = unquotedWords(body.trim());
+  if (!words || words.length < 2 || (words[0] !== 'echo' && words[0] !== 'printf')) return null;
+  const args = words.slice(1);
+  while (words[0] === 'echo' && /^-[neE]+$/.test(args[0] || '')) args.shift();
+  if (args.length === 0 || args.some((a) => /[$`\\*?[\]{}~%]/.test(a))) return null;
+  return words[0] === 'printf' && args.length !== 1 ? null : args.join(' ');
 }
 
 // A refspec's source and destination: `+feature:main` → { src: 'feature',
@@ -500,13 +864,18 @@ function splitRefspec(refspec) {
 
 module.exports = {
   commandSegments,
+  commandSubstitutionRef,
   firstPushSegment,
   isGitPush,
   normalizeSegment,
   pushArgs,
-  pushTargetDir,
+  pushArgsDetailed,
+  pushSegments,
   segmentsOf,
+  shellWords,
+  shellWordsDetailed,
   splitRefspec,
   stripLeadingEnvPrefix,
   stripSurroundingQuotes,
+  unquotedWords,
 };

@@ -428,3 +428,224 @@ test('findMergeReason', async (t) => {
     assert.equal(blocked('(cd repo && git push origin main)', onFeatureBranch), true);
   });
 });
+
+test('PR #72 review findings', async (t) => {
+  await t.test('a force-prefixed refspec to a protected branch is blocked', () => {
+    for (const cmd of [
+      'git push origin +master',
+      'git push origin +refs/heads/master',
+      'git push origin +feature:main',
+      'git push origin +feature:refs/heads/main',
+    ]) {
+      assert.equal(blocked(cmd, onFeatureBranch), true,
+        `${cmd} force-pushes to a protected branch; the leading + only adds --force for that refspec.`);
+    }
+  });
+
+  await t.test('a comment or redirection is not a refspec', () => {
+    for (const cmd of [
+      'git push origin # pushes the current branch',
+      'git push origin >/dev/null',
+      'git push origin > out.log',
+      'git push origin 2>&1',
+      'git push origin 2>/dev/null',
+    ]) {
+      assert.equal(blocked(cmd, onMaster), true,
+        `${cmd} is an implicit push of the current branch (master); the comment/redirection is not a branch name.`);
+    }
+    assert.equal(blocked('git push origin feature # not main', onMaster), false,
+      'an explicit non-protected branch is still allowed when the comment mentions main.');
+  });
+
+  await t.test('a checkout in one repo does not decide the branch in another', () => {
+    const branchIn = (dir) => (dir && dir.endsWith('b') ? 'fix/unrelated-feature' : 'master');
+    assert.equal(blocked('git -C a checkout main && git -C b push', branchIn), false,
+      'repo b is on a feature branch; the checkout of main happened in repo a.');
+    assert.equal(blocked('git -C a checkout main && git -C a push', onFeatureBranch), true,
+      'repo a is checked out to main before its implicit push.');
+    assert.equal(blocked('git -C a checkout main && git -C b merge x', branchIn), false,
+      'the merge runs in repo b, which is on a feature branch.');
+  });
+});
+
+test('PR #17 review findings', async (t) => {
+  await t.test('the latest checkout in a repo decides its branch, not the first', () => {
+    assert.equal(blocked('git -C a checkout main && git -C a checkout feature && git -C a push', onFeatureBranch), false,
+      'repo a ends on feature before its implicit push.');
+    assert.equal(blocked('git -C a checkout feature && git -C a checkout main && git -C a push', onFeatureBranch), true,
+      'repo a ends on main before its implicit push.');
+    assert.equal(blocked('git checkout main && git push && git checkout feature', onFeatureBranch), true,
+      'the push runs while on main; a later checkout does not change that.');
+  });
+
+  await t.test('a tag-only push from a protected branch is allowed', () => {
+    assert.equal(blocked('git push origin --tags', onMaster), false,
+      '--tags with no refspec pushes only tags, not the current branch.');
+    assert.equal(blocked('git push origin --tags main', onFeatureBranch), true,
+      'an explicit protected refspec alongside --tags is still blocked.');
+  });
+
+  await t.test('a file checkout does not move off a protected branch', () => {
+    assert.equal(blocked('git checkout main && git checkout -- app.js && git push', onFeatureBranch), true,
+      '`git checkout -- <file>` restores a file and stays on main.');
+    assert.equal(blocked('git checkout main && git checkout . && git push', onFeatureBranch), true,
+      '`git checkout .` restores files and stays on main.');
+  });
+});
+
+test('shell quote removal in branch names', async (t) => {
+  await t.test('an ANSI-C quoted or backslash-escaped protected refspec is blocked', () => {
+    assert.equal(blocked("git push origin $'main'", onFeatureBranch), true, "$'main' is main to the shell.");
+    assert.equal(blocked('git push origin ma\\in', onFeatureBranch), true, 'ma\\in is main to the shell.');
+    assert.equal(blocked("git push origin feature:$'mas'ter", onFeatureBranch), true, "$'mas'ter is master.");
+    assert.equal(blocked('git push origin feature:"ma"\\in', onFeatureBranch), true, '"ma"\\in is main.');
+  });
+
+  await t.test('hex, octal and Unicode ANSI-C escapes are decoded before matching', () => {
+    assert.equal(blocked("git push origin $'ma\\x69n'", onFeatureBranch), true, "\\x69 is 'i'.");
+    assert.equal(blocked("git push origin $'ma\\151n'", onFeatureBranch), true, "\\151 (octal) is 'i'.");
+    assert.equal(blocked("git push origin $'ma\\u0069n'", onFeatureBranch), true, "\\u0069 is 'i'.");
+    assert.equal(blocked("git push origin $'\\U0000006daster'", onFeatureBranch), true, "\\U0000006d is 'm'.");
+    assert.equal(blocked("git checkout $'\\x6d\\x61\\x69\\x6e' && git push", onFeatureBranch), true,
+      'a fully hex-escaped checkout of main is tracked.');
+  });
+
+  await t.test('an ANSI-C quoted or backslash-escaped protected checkout is tracked', () => {
+    assert.equal(blocked("git checkout $'main' && git push", onFeatureBranch), true,
+      "the implicit push runs on main after `git checkout $'main'`.");
+    assert.equal(blocked('git checkout ma\\in && git push', onFeatureBranch), true,
+      'the implicit push runs on main after `git checkout ma\\in`.');
+    assert.equal(blocked("git switch -c $'main' && git merge feature", onFeatureBranch), true,
+      "the merge runs on main after `git switch -c $'main'`.");
+  });
+
+  await t.test('escaped names of other branches are not flagged', () => {
+    assert.equal(blocked("git push origin $'feature'", onFeatureBranch), false);
+    assert.equal(blocked('git checkout fe\\ature && git push', onFeatureBranch), false);
+  });
+
+  await t.test('a comment containing an apostrophe does not change the result', () => {
+    assert.equal(blocked("git push origin main # don't", onFeatureBranch), true);
+    assert.equal(blocked("git push origin feature # don't", onFeatureBranch), false);
+  });
+});
+
+test('issue #29: checkout/switch forms and dynamic branch names', async (t) => {
+  await t.test('an attached create-flag value (-bmain, -cmain) is the branch switched to', () => {
+    assert.equal(blocked('git checkout -bmain && git push origin', onFeatureBranch), true, '-bmain creates and switches to main.');
+    assert.equal(blocked('git switch -cmain && git push origin', onFeatureBranch), true, '-cmain creates and switches to main.');
+    assert.equal(blocked('git checkout -Bmain && git push origin', onFeatureBranch), true, '-Bmain resets and switches to main.');
+    assert.equal(blocked('git switch -Cmain && git push origin', onFeatureBranch), true, '-Cmain resets and switches to main.');
+    assert.equal(blocked('git checkout -bfeature && git push origin', onMaster), false, 'a new feature branch is not protected.');
+  });
+
+  await t.test('--track origin/main switches to the local branch main', () => {
+    assert.equal(blocked('git checkout --track origin/main && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git checkout -t origin/main && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git switch --track origin/main && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git checkout --track origin/feature && git push origin', onMaster), false);
+  });
+
+  await t.test('`git checkout <tree-ish> -- <paths>` restores files and leaves HEAD where it was', () => {
+    // Verified against git: after `git checkout main -- app.js` HEAD is still on the feature branch.
+    assert.equal(blocked('git checkout main -- app.js && git push origin', onFeatureBranch), false);
+    assert.equal(blocked('git checkout main -- app.js && git push origin', onMaster), true, 'still on master, so the implicit push is blocked.');
+  });
+
+  await t.test('a push refspec built by a command substitution is read for what it prints', () => {
+    assert.equal(blocked('git push origin $(echo main)', onFeatureBranch), true);
+    assert.equal(blocked('git push origin "$(echo main)"', onFeatureBranch), true);
+    assert.equal(blocked('git push origin `printf main`', onFeatureBranch), true);
+    assert.equal(blocked('git push origin feature:$(echo master)', onFeatureBranch), true);
+    assert.equal(blocked('git push origin $(echo feature)', onFeatureBranch), false);
+  });
+
+  await t.test('a substitution whose output cannot be known is blocked, with the reason', () => {
+    const reason = findMergeReason('git push origin "$(git branch --show-current)"', onFeatureBranch);
+    assert.match(reason, /command substitution/);
+    assert.match(reason, /name the branch/);
+  });
+
+  await t.test('a checkout target built by a command substitution is tracked', () => {
+    assert.equal(blocked('git checkout $(echo main) && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git checkout $(echo feature) && git push origin', onFeatureBranch), false);
+    assert.equal(blocked('git checkout $(git rev-parse --abbrev-ref @{-1}) && git push origin', onFeatureBranch), true,
+      'an unknown target might be main.');
+  });
+
+  await t.test('a redirection attached to the last push argument is not part of the branch', () => {
+    assert.equal(blocked('git push origin main>/dev/null', onFeatureBranch), true);
+    assert.equal(blocked('git push origin master 2>&1', onFeatureBranch), true);
+    assert.equal(blocked('git push origin feature>/dev/null', onFeatureBranch), false);
+  });
+
+  await t.test('a backslash-escaped -C directory is the directory git runs in', () => {
+    const pick = (dir) => (d) => (d && d.endsWith(dir) ? 'main' : 'fix/unrelated-feature');
+    assert.equal(blocked('git -C ma\\in push origin', pick(`${require('node:path').sep}main`)), true,
+      '`ma\\in` is the directory `main`, whose branch is main.');
+  });
+});
+
+test('PR #31 review findings', async (t) => {
+  await t.test('`git switch -- main` switches to main; `--` is not a path marker for switch', () => {
+    assert.equal(blocked('git switch -- main && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git switch -- feature && git push origin', onMaster), false);
+    assert.equal(blocked('git checkout -- main && git push origin', onFeatureBranch), false, 'for checkout, main after -- is a path.');
+  });
+
+  await t.test('a redirection inside a substitution is not part of what it prints', () => {
+    assert.equal(blocked('git push origin $(echo main 2>/dev/null)', onFeatureBranch), true);
+    assert.equal(blocked('git push origin $(echo feature 2>/dev/null)', onFeatureBranch), true, 'shell syntax in the body makes it unknown');
+  });
+
+  await t.test('an unquoted substitution is split into fields, each a refspec', () => {
+    assert.equal(blocked('git push origin $(echo main feature)', onFeatureBranch), true);
+    assert.equal(blocked('git push origin $(echo feature other)', onFeatureBranch), false);
+    assert.equal(blocked('git checkout $(echo main feature) && git push origin', onFeatureBranch), true, 'the first field is the branch');
+  });
+
+  await t.test('a quoted or escaped $( is literal text, not a substitution', () => {
+    assert.equal(blocked("git push origin '$(echo main)'", onFeatureBranch), false);
+    assert.equal(blocked(String.raw`git push origin "\$(echo main)"`, onFeatureBranch), false);
+    assert.equal(blocked("git checkout '$(echo main)' && git push origin", onFeatureBranch), false);
+    assert.equal(blocked('git push origin "$(echo main)"', onFeatureBranch), true, 'double quotes still run it');
+  });
+
+  await t.test('--track resolves a substitution before removing the remote prefix', () => {
+    assert.equal(blocked('git checkout --track $(echo origin/main) && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git checkout --track $(echo origin/feature) && git push origin', onMaster), false);
+    assert.equal(blocked('git checkout --track origin/main && git push origin', onFeatureBranch), true);
+  });
+
+  await t.test('a substitution that prints an option, or stands in the remote position, is blocked', () => {
+    assert.equal(blocked('git push origin $(echo --all)', onFeatureBranch), true);
+    assert.equal(blocked('git push $(echo origin main)', onFeatureBranch), true);
+    assert.equal(blocked('git push $(echo origin)', onFeatureBranch), true, 'the words after it can not be assigned');
+    assert.equal(blocked("git push origin '$(echo --all)'", onFeatureBranch), false, 'quoted: literal text');
+  });
+
+  await t.test('a checkout whose substitution prints options is a dynamic target', () => {
+    assert.equal(blocked('git checkout $(echo -b main) && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git switch $(echo -c main) && git push origin', onFeatureBranch), true);
+    assert.equal(blocked('git checkout --$(echo track) origin/main && git push origin', onFeatureBranch), true);
+    assert.equal(blocked("git checkout '$(echo -b main)' && git push origin", onFeatureBranch), false, 'quoted: literal text');
+    assert.equal(blocked('git checkout $(echo feature) && git push origin', onMaster), false);
+  });
+
+  await t.test('an option word built by a substitution is blocked', () => {
+    assert.equal(blocked('git push origin --$(echo all)', onFeatureBranch), true);
+    assert.equal(blocked('git push origin "--$(echo all)"', onFeatureBranch), true);
+    assert.equal(blocked("git push origin '--$(echo all)'", onFeatureBranch), false, 'quoted: literal text');
+  });
+
+  await t.test('a quoted substitution in the remote is the remote\'s literal name', () => {
+    assert.equal(blocked("git push '$(echo origin)' feature", onFeatureBranch), false);
+    assert.equal(blocked("git push --repo='$(echo origin)' feature", onFeatureBranch), false);
+    assert.equal(blocked('git push --repo=$(echo origin) feature', onFeatureBranch), true);
+  });
+
+  await t.test('an unquoted substitution that prints nothing is not an explicit refspec', () => {
+    assert.equal(blocked("git push origin $(printf '')", onMaster), true, 'it vanishes, leaving an implicit push of master');
+    assert.equal(blocked("git push origin $(printf '')", onFeatureBranch), true, 'blocked conservatively: it can not be judged');
+  });
+});
