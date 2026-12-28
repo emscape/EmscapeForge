@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Fandomopolis Redesign Estimate</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  /* Layout: single reading column, proposal style. Palette follows the blues, purples and golds requested on the kickoff call. */
+  :root {
+    --bg: #f6f6fb;
+    --surface: #ffffff;
+    --fg: #1b1d33;
+    --muted: #5b5f7a;
+    --line: #dcdcec;
+    --indigo: #2b3a8f;
+    --violet: #6a4fc4;
+    --gold: #8a6508;
+    --gold-soft: #f6ecd0;
+    --ok: #1f7a4d;
+    --bad: #b3261e;
+    --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12142a; --surface: #1a1d3b; --fg: #eceefb; --muted: #a3a7c8; --line: #2e3260;
+      --indigo: #9db0ff; --violet: #b7a3ff; --gold: #e3b84a; --gold-soft: #3a3320; --ok: #6fd3a0; --bad: #ff8f86;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12142a; --surface: #1a1d3b; --fg: #eceefb; --muted: #a3a7c8; --line: #2e3260;
+    --indigo: #9db0ff; --violet: #b7a3ff; --gold: #e3b84a; --gold-soft: #3a3320; --ok: #6fd3a0; --bad: #ff8f86;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6;
+    padding-block: 40px 72px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+  h1, h2, h3 { font-family: var(--font-display); line-height: 1.2; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(2rem, 6vw, 2.9rem); letter-spacing: -0.02em; }
+  h2 { font-size: 1.5rem; color: var(--indigo); }
+  p { margin: 0; max-width: 68ch; }
+  .eyebrow { font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
+  .lede { color: var(--muted); font-size: 1.1rem; margin-top: 12px; }
+  section { display: flex; flex-direction: column; gap: 16px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; min-width: 0; }
+  .panel.rec { border-left: 4px solid var(--violet); }
+  ul { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 8px; }
+  li b { font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.total td { font-weight: 600; background: var(--gold-soft); }
+  .note { color: var(--muted); font-size: 0.92rem; }
+  .big { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .big div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .big .k { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .big .v { font-family: var(--font-display); font-size: 1.6rem; font-weight: 600; color: var(--indigo); font-variant-numeric: tabular-nums; }
+  .big .s { font-size: 0.85rem; color: var(--muted); }
+  label.opt { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  label.opt:last-of-type { border-bottom: 0; }
+  label.opt input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--violet); }
+  label.opt .cost { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.9rem; text-align: right; }
+  /* form */
+  form { display: flex; flex-direction: column; gap: 24px; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+  legend .qn { color: var(--gold); font-family: var(--font-display); margin-right: 6px; }
+  .hint { color: var(--muted); font-size: 0.9rem; font-weight: 400; display: block; }
+  .choice { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  .choice input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--violet); flex: none; }
+  input[type="text"], textarea {
+    width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 12px;
+  }
+  textarea { min-height: 76px; resize: vertical; }
+  input:focus-visible, textarea:focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+  .who { display: grid; gap: 6px; }
+  .who label { font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  button {
+    font: inherit; font-weight: 600; color: #fff; background: var(--indigo); border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer;
+  }
+  :root[data-theme="dark"] button:not(.ghost) { color: #12142a; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button:not(.ghost) { color: #12142a; } }
+  button.ghost { background: transparent; color: var(--indigo); border: 1px solid var(--indigo); }
+  .send { background: var(--gold-soft); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 0.95rem; }
+  .send p { max-width: none; }
+  button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .help { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+  .info { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 0.93rem; }
+  .info h4 { margin: 8px 0 0; font-family: var(--font-display); font-size: 1rem; color: var(--indigo); }
+  .info ul { padding-left: 1.1rem; gap: 4px; }
+  button.small { padding: 6px 12px; font-size: 0.9rem; align-self: flex-start; }
+  #status { font-size: 0.92rem; color: var(--muted); }
+  #status.ok { color: var(--ok); }
+  #status.warn { color: var(--bad); }
+  #fallback { display: none; }
+  #fallback.show { display: block; }
+  h3.grp { font-family: var(--font-display); font-size: 1.1rem; color: var(--indigo); margin: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3.grp:first-child { border-top: 0; padding-top: 0; }
+</style>
+<style>html { color-scheme: light dark; } body { margin: 0; } [hidden] { display: none !important; } img { max-width: 100%; }</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Preliminary estimate · December 2026</div>
+    <h1>Fandomopolis site redesign</h1>
+    <p class="lede">A rough cost range for rebuilding sixdegreesofgeek.com as Fandomopolis, the questions that would firm it up, and how each decision changes the price. All numbers are estimates until the open questions below are answered.</p>
+  </header>
+
+  <section>
+    <h2>What we found on the current site</h2>
+    <div class="big">
+      <div><div class="k">Posts, last 24 months</div><div class="v">59</div><div class="s">42 in 18 months</div></div>
+      <div><div class="k">Posts, all time</div><div class="v">3,438</div><div class="s">back to 1999</div></div>
+      <div><div class="k">Recent posting pace</div><div class="v">~2–3/mo</div><div class="s">bursts around events</div></div>
+      <div><div class="k">Posts with YouTube</div><div class="v">677</div><div class="s">25 of the last 59</div></div>
+    </div>
+    <p>The site runs on WordPress with the Divi theme. Only 59 posts need to move to keep 24 months, which keeps the migration small. Video is already hosted on YouTube, so the new site will not carry video bandwidth. The five installed plugins are all switched off, so any ads or analytics code lives somewhere else, and we need Gene to point us to it.</p>
+  </section>
+
+  <section>
+    <h2>Recommendation: start a YouTube channel named Fandomopolis</h2>
+    <div class="panel rec">
+      <ul>
+        <li><b>Cheap to run.</b> Embedded videos stream from YouTube, so they add nothing to hosting cost. The current site already works this way.</li>
+        <li><b>Supports the rebrand.</b> A channel with the same name gives the new site fresh content to feature and gives the publication its own video audience.</li>
+        <li><b>Check the handle early.</b> Confirm the Fandomopolis handle is free on YouTube before announcing it.</li>
+        <li><b>Needs steady output.</b> Making the videos is the publication's work and is not part of the build price. Check YouTube's own pages for what is required before counting on revenue.</li>
+        <li><b>Already in the estimate.</b> A "latest videos" strip and embeds in posts take about 4 hours and work even before the channel has many videos.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Estimate for the base build</h2>
+    <p>Rate is $85 per hour, and the totals include 20% contingency. This is a lean build, designed to land under $10,000 at the likely figure.</p>
+    <div class="panel">
+      <ul>
+        <li><b>Included:</b> a polished design built on a proven starter theme in the Fandomopolis colors and logo, five core page types (home, article, category, about, contact), a content system with admin and contributor roles and a simple publish step, the 59 recent posts and their images, redirects for the most visited pages, YouTube integration, hosting setup, one round of design revisions, and a training session.</li>
+        <li><b>Not included, available as add-ons below:</b> ads, a newsletter, comments, older posts, a podcast archive, and a fully custom-built content system.</li>
+        <li><b>Extra revision rounds</b> beyond the first are billed at the hourly rate.</li>
+      </ul>
+    </div>
+    <div class="panel scroll">
+      <table>
+        <thead><tr><th>Phase</th><th class="num">Low</th><th class="num">Likely</th><th class="num">High</th></tr></thead>
+        <tbody>
+          <tr><td>Discovery and proposal</td><td class="num">4</td><td class="num">5</td><td class="num">7</td></tr>
+          <tr><td>Design on the starter theme (after the logo and colors are chosen)</td><td class="num">8</td><td class="num">9</td><td class="num">13</td></tr>
+          <tr><td>Five core page types</td><td class="num">16</td><td class="num">18</td><td class="num">27</td></tr>
+          <tr><td>Content system, roles and publish step</td><td class="num">10</td><td class="num">12</td><td class="num">20</td></tr>
+          <tr><td>YouTube strip and embeds</td><td class="num">3</td><td class="num">4</td><td class="num">5</td></tr>
+          <tr><td>Content migration (59 posts, about 160 images, pages)</td><td class="num">6</td><td class="num">10</td><td class="num">13</td></tr>
+          <tr><td>Redirects for top pages, search setup, analytics, RSS</td><td class="num">5</td><td class="num">7</td><td class="num">9</td></tr>
+          <tr><td>Hosting, deployment, domain</td><td class="num">4</td><td class="num">6</td><td class="num">7</td></tr>
+          <tr><td>Testing, speed and accessibility</td><td class="num">8</td><td class="num">10</td><td class="num">13</td></tr>
+          <tr><td>Training and documentation</td><td class="num">3</td><td class="num">4</td><td class="num">5</td></tr>
+          <tr><td>Launch and two weeks of support</td><td class="num">4</td><td class="num">5</td><td class="num">7</td></tr>
+          <tr><td>Project management</td><td class="num">5</td><td class="num">7</td><td class="num">10</td></tr>
+          <tr><td>Hours before contingency</td><td class="num">76</td><td class="num">97</td><td class="num">136</td></tr>
+          <tr class="total"><td>Cost with 20% contingency</td><td class="num">$7,750</td><td class="num">$9,900</td><td class="num">$13,900</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">The high figure assumes surprises: messy images, an uncooperative export, or extra rework. The likely figure assumes the answers below come back as hoped.</p>
+  </section>
+
+  <section>
+    <h2>Monthly costs after launch</h2>
+    <div class="panel scroll">
+      <table>
+        <thead><tr><th>Item</th><th class="num">Estimate</th></tr></thead>
+        <tbody>
+          <tr><td>Hosting and traffic on Firebase</td><td class="num">$0–$15 a month at modest traffic</td></tr>
+          <tr><td>Hosting at 200,000 pageviews a month</td><td class="num">about $44 a month</td></tr>
+          <tr><td>Domain name</td><td class="num">about $12–$20 a year</td></tr>
+          <tr><td>Content system service fee</td><td class="num">$0 if a free plan fits</td></tr>
+          <tr><td>Ongoing maintenance, optional (2–4 hours)</td><td class="num">$170–$340 a month</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Hosting is billed by the amount of data sent to visitors, about $0.15 per GB after the first 10 GB each month. Storage for this site is small. Ad scripts load from the ad network's servers, so ads barely change this cost. These rates come from Firebase's published pricing and will be rechecked before the final proposal.</p>
+  </section>
+
+  <section>
+    <h2>Try your decisions</h2>
+    <p>Tick the options you want and see the range move. Hours are added to the base build, then 20% contingency and the $85 rate are applied to the whole total.</p>
+    <div class="panel" id="opts"></div>
+    <div class="big" id="result" aria-live="polite"></div>
+    <p class="note">Ads can be a later phase. That keeps the first release fast, and real traffic numbers can then guide which ad network to approach.</p>
+  </section>
+
+  <section>
+    <h2>Your answers</h2>
+    <p>Fill in what you know and skip the rest. You can come back and change your answers later. The steps for sending them to Emily are just above the buttons at the bottom of the form.</p>
+    <form id="qform" class="panel" autocomplete="off">
+      <div class="who">
+        <label for="respondent">Your name</label>
+        <input type="text" id="respondent" name="respondent" placeholder="So we know who answered">
+      </div>
+
+      <h3 class="grp">For Libya and Marsia</h3>
+
+      <fieldset>
+        <legend><span class="qn">1</span>Name and domain<span class="hint">The new name is Fandomopolis. Which domain and social handles do you already hold or want?</span></legend>
+        <textarea id="q1" name="q1" aria-label="Name and domain"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">2</span>Content cutoff<span class="hint">How much of the old site should move?</span></legend>
+        <label class="choice"><input type="radio" name="q2" value="Last 24 months (59 posts), recommended"> Last 24 months (59 posts), recommended</label>
+        <label class="choice"><input type="radio" name="q2" value="Last 18 months (42 posts)"> Last 18 months (42 posts)</label>
+        <label class="choice"><input type="radio" name="q2" value="Everything back to 1999 (3,438 posts)"> Everything back to 1999 (3,438 posts)</label>
+        <label class="choice"><input type="radio" name="q2" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q2" value="Tell me more about the options"> Tell me more about the options</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">3</span>Ads<span class="hint">When should ads go live?</span></legend>
+        <label class="choice"><input type="radio" name="q3" value="At launch"> At launch</label>
+        <label class="choice"><input type="radio" name="q3" value="A later phase, after launch"> A later phase, after launch</label>
+        <label class="choice"><input type="radio" name="q3" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q3" value="Tell me more about the options"> Tell me more about the options</label>
+        <textarea id="q3_note" name="q3_note" aria-label="Who will own the ad account" placeholder="Who will own the ad account, including payments and tax details?"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">4</span>Accounts<span class="hint">The call named about 14 people. The current site has 51 accounts, mostly subscribers plus a past forum.</span></legend>
+        <label class="choice"><input type="radio" name="q4" value="Drop subscribers and forum users"> Drop subscribers and forum users</label>
+        <label class="choice"><input type="radio" name="q4" value="Move them to the new site"> Move them to the new site</label>
+        <label class="choice"><input type="radio" name="q4" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q4" value="Tell me more about the options"> Tell me more about the options</label>
+        <textarea id="q4_note" name="q4_note" aria-label="Who should have admin or contributor access" placeholder="Who should have admin access, and who should be a contributor?"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">5</span>Publishing workflow</legend>
+        <label class="choice"><input type="radio" name="q5" value="Contributors draft, admins approve"> Contributors draft, admins approve</label>
+        <label class="choice"><input type="radio" name="q5" value="Contributors publish directly"> Contributors publish directly</label>
+        <label class="choice"><input type="radio" name="q5" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q5" value="Tell me more about the options"> Tell me more about the options</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">6</span>Comments<span class="hint">There are 545 existing comments.</span></legend>
+        <label class="choice"><input type="radio" name="q6" value="Keep existing and allow new comments"> Keep existing and allow new comments</label>
+        <label class="choice"><input type="radio" name="q6" value="Keep existing, no new comments"> Keep existing, no new comments</label>
+        <label class="choice"><input type="radio" name="q6" value="Turn comments off"> Turn comments off</label>
+        <label class="choice"><input type="radio" name="q6" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q6" value="Tell me more about the options"> Tell me more about the options</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">7</span>Podcast and audio<span class="hint">The old site holds 19 audio files and a podcast plugin.</span></legend>
+        <label class="choice"><input type="radio" name="q7" value="Keep an archive"> Keep an archive</label>
+        <label class="choice"><input type="radio" name="q7" value="Drop it"> Drop it</label>
+        <label class="choice"><input type="radio" name="q7" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q7" value="Tell me more about the options"> Tell me more about the options</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">8</span>Newsletter</legend>
+        <label class="choice"><input type="radio" name="q8" value="Yes, start a new one"> Yes, start a new one</label>
+        <label class="choice"><input type="radio" name="q8" value="Yes, we already have a list or service"> Yes, we already have a list or service</label>
+        <label class="choice"><input type="radio" name="q8" value="No"> No</label>
+        <label class="choice"><input type="radio" name="q8" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q8" value="Tell me more about the options"> Tell me more about the options</label>
+        <textarea id="q8_note" name="q8_note" aria-label="Existing newsletter service" placeholder="If you have one, which service?"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">9</span>YouTube</legend>
+        <label class="choice"><input type="radio" name="q9" value="We already have a channel"> We already have a channel</label>
+        <label class="choice"><input type="radio" name="q9" value="Start a new channel named Fandomopolis"> Start a new channel named Fandomopolis</label>
+        <label class="choice"><input type="radio" name="q9" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q9" value="Tell me more about the options"> Tell me more about the options</label>
+        <textarea id="q9_note" name="q9_note" aria-label="Channel link" placeholder="Paste the channel link if there is one"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">10</span>Maintenance after launch</legend>
+        <label class="choice"><input type="radio" name="q10" value="Monthly maintenance retainer"> Monthly maintenance retainer</label>
+        <label class="choice"><input type="radio" name="q10" value="Build and hand off"> Build and hand off</label>
+        <label class="choice"><input type="radio" name="q10" value="I have questions"> I have questions</label>
+        <label class="choice"><input type="radio" name="q10" value="Tell me more about the options"> Tell me more about the options</label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">11</span>Logo and colors<span class="hint">When will the contest result be chosen, and what is the plan if no entry works?</span></legend>
+        <textarea id="q11" name="q11" aria-label="Logo and colors"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="qn">12</span>Budget and timing<span class="hint">Is there a budget ceiling or a launch date to plan around, such as a convention in 2027?</span></legend>
+        <textarea id="q12" name="q12" aria-label="Budget and timing"></textarea>
+      </fieldset>
+
+      <h3 class="grp">For Gene</h3>
+
+      <fieldset>
+        <legend><span class="qn">G1</span>Traffic<span class="hint">Monthly pageviews and visitors for the last 12 months, from analytics, or a note on where to find the host's stats.</span></legend>
+        <textarea id="g1" name="g1" aria-label="Traffic"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G2</span>Ads and analytics<span class="hint">Where the ads and analytics code live today, which ad provider is used, and the monthly ad revenue.</span></legend>
+        <textarea id="g2" name="g2" aria-label="Ads and analytics"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G3</span>Uploads and backup<span class="hint">The size of the uploads folder, and whether the host can provide a full backup.</span></legend>
+        <textarea id="g3" name="g3" aria-label="Uploads and backup"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G4</span>Hosting cost and domain<span class="hint">The current hosting cost per month, and who controls the domain registration and DNS.</span></legend>
+        <textarea id="g4" name="g4" aria-label="Hosting cost and domain"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G5</span>Redirects and special addresses<span class="hint">Anything that must keep working, such as the podcast feed or links shared with the media.</span></legend>
+        <textarea id="g5" name="g5" aria-label="Redirects"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G6</span>Anything else on the server<span class="hint">Email, other sites, scheduled jobs.</span></legend>
+        <textarea id="g6" name="g6" aria-label="Anything else on the server"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend><span class="qn">G7</span>Keeping the old site online<span class="hint">Can it stay up for a few weeks after launch while redirects are checked?</span></legend>
+        <textarea id="g7" name="g7" aria-label="Keeping the old site online"></textarea>
+      </fieldset>
+
+      <div class="send">
+        <p><b>How to send your answers to Emily</b></p>
+        <p><b>1. Click Save now.</b> If the message next to the button says "Saved", your answers have reached Emily and you are done. Nothing else is needed.</p>
+        <p><b>2. If it says saving is not available</b>, click Copy my answers, paste the text into an email to Emily, and send it.</p>
+      </div>
+
+      <div class="bar">
+        <button type="button" id="saveBtn">Save now</button>
+        <button type="button" id="copyBtn" class="ghost">Copy my answers</button>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+      <div id="fallback">
+        <label for="fallbackText" class="note">Select all and copy this text, then email it to Emily.</label>
+        <textarea id="fallbackText" readonly style="min-height:160px"></textarea>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>What makes the estimate firm</h2>
+    <p>Gene's first three answers and the first five questions for Libya and Marsia settle most of the range. Until then, treat the figures as a range. Prices for Firebase, ad networks and any content system will be rechecked the day the final proposal goes out.</p>
+  </section>
+</main>
+
+<script>
+  /* ---- decision calculator ---- */
+  var BASE = { low: 76, likely: 97, high: 136 };
+  var RATE = 85, CONT = 1.2;
+  var OPTIONS = [
+    { id: 'all', label: 'Migrate all 3,438 posts, not just 24 months', lo: 10, hi: 25 },
+    { id: 'ads', label: 'Ads live at launch (consent banner, ad slots, ads.txt, testing)', lo: 10, hi: 20 },
+    { id: 'managed', label: 'Managed ad network that dictates the layout', lo: 4, hi: 8 },
+    { id: 'legal', label: 'Privacy, cookie and terms page templates', lo: 2, hi: 4 },
+    { id: 'news', label: 'Newsletter signup and sending', lo: 6, hi: 12 },
+    { id: 'comments', label: 'Keep the 545 comments and allow new ones', lo: 4, hi: 8 },
+    { id: 'subs', label: 'Move subscriber and forum accounts', lo: 6, hi: 12 },
+    { id: 'audio', label: 'Keep a podcast and audio archive', lo: 3, hi: 6 },
+    { id: 'custom', label: 'Custom-built content system instead of a hosted one', lo: 40, hi: 70 },
+    { id: 'logo', label: 'No usable logo from the contest, so one is designed', lo: 8, hi: 16 },
+    { id: 'direct', label: 'Contributors publish directly, with no approval step', lo: -4, hi: -2 }
+  ];
+  var box = document.getElementById('opts');
+  OPTIONS.forEach(function (o) {
+    var l = document.createElement('label'); l.className = 'opt'; l.setAttribute('for', 'opt-' + o.id);
+    var rng = o.lo < 0 ? ('−' + Math.abs(o.hi) + ' to −' + Math.abs(o.lo) + ' hrs') : ('+' + o.lo + '–' + o.hi + ' hrs');
+    l.innerHTML = '<input type="checkbox" id="opt-' + o.id + '"><span>' + o.label + '</span><span class="cost">' + rng + '</span>';
+    box.appendChild(l);
+  });
+  function update() {
+    var lo = 0, hi = 0;
+    OPTIONS.forEach(function (o) { if (document.getElementById('opt-' + o.id).checked) { lo += o.lo; hi += o.hi; } });
+    var low = (BASE.low + lo) * CONT * RATE;
+    var likely = (BASE.likely + (lo + hi) / 2) * CONT * RATE;
+    var high = (BASE.high + hi) * CONT * RATE;
+    var fmt = function (n) { return '$' + (Math.round(n / 100) * 100).toLocaleString('en-US'); };
+    document.getElementById('result').innerHTML =
+      '<div><div class="k">Low</div><div class="v">' + fmt(low) + '</div><div class="s">' + (BASE.low + lo) + ' hrs</div></div>' +
+      '<div><div class="k">Likely</div><div class="v">' + fmt(likely) + '</div><div class="s">' + Math.round(BASE.likely + (lo + hi) / 2) + ' hrs</div></div>' +
+      '<div><div class="k">High</div><div class="v">' + fmt(high) + '</div><div class="s">' + (BASE.high + hi) + ' hrs</div></div>';
+  }
+  box.addEventListener('change', update);
+  update();
+
+  /* ---- answers form ---- */
+  var form = document.getElementById('qform');
+  var statusEl = document.getElementById('status');
+  var db = null, ref = null, loaded = false, dirty = false, saving = false, timer = null, canSave = true;
+
+  function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ''; }
+
+  function collect() {
+    var out = {};
+    var els = form.elements;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.name) continue;
+      if (el.type === 'radio') { if (el.checked) out[el.name] = el.value; }
+      else if (el.tagName === 'TEXTAREA' || el.type === 'text') { if (el.value.trim()) out[el.name] = el.value.trim(); }
+    }
+    return out;
+  }
+
+  function populate(data) {
+    var els = form.elements;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.name || data[el.name] === undefined) continue;
+      if (el.type === 'radio') el.checked = (el.value === data[el.name]);
+      else if (el.tagName === 'TEXTAREA' || el.type === 'text') el.value = String(data[el.name]);
+    }
+  }
+
+  /* ---- per-question help: pros and cons, and a questions box ---- */
+  var QUESTIONS_VALUE = 'I have questions', MORE_VALUE = 'Tell me more about the options';
+  var openInfo = {};
+  var INFO = {
+    q2: { intro: 'This decides how much of the old site comes along. The old posts stay on the current site until it is switched off.', opts: [
+      { n: 'Last 24 months (59 posts)', pro: ['Fastest and cheapest to build and check', 'A tidy, current-feeling site from day one', 'Smallest image and cleanup workload'], con: ['Older articles are no longer on the new site, and their search traffic is lost unless redirected'] },
+      { n: 'Last 18 months (42 posts)', pro: ['Slightly less work than 24 months'], con: ['Only 17 fewer posts, so little is saved', 'Drops the older end of the recent run'] },
+      { n: 'Everything back to 1999 (3,438 posts)', pro: ['Keeps the full history and any search traffic to old articles', 'One place for everything'], con: ['About 10–25 more hours ($850–$2,125 before contingency)', 'Thousands of old images and tags to clean up', 'Old links and formatting will break more often'] }
+    ], cost: 'The recent 59 posts convert cleanly. Older posts have not been checked yet.' },
+    q3: { intro: 'Ads can earn revenue but add weight to every page.', opts: [
+      { n: 'At launch', pro: ['Revenue can start sooner'], con: ['About 10–20 more hours ($850–$1,700 before contingency)', 'Slows pages, which works against the fast new site', 'Better ad networks may need traffic numbers we do not have yet', 'Some networks dictate the page layout'] },
+      { n: 'A later phase', pro: ['A faster, cleaner first impression for media contacts', 'Real traffic numbers can pick the right ad network', 'Launch is not held up by ad approvals'], con: ['Revenue starts later', 'The ad work is billed separately when it happens'] }
+    ], cost: 'Either way, the publication, not the developer, should own the ad account and receive the payments.' },
+    q4: { intro: 'The current site has 51 accounts, mostly subscribers, plus a past forum. The call named about 14 people who need access.', opts: [
+      { n: 'Drop subscribers and forum users', pro: ['Simplest, with nothing to maintain', 'Less personal data to protect', 'No password resets for hundreds of people'], con: ['Subscribers lose their accounts, and we need to know whether they used them for anything'] },
+      { n: 'Move them to the new site', pro: ['Keeps every account'], con: ['About 6–12 more hours ($510–$1,020 before contingency)', 'Everyone has to reset their password', 'More privacy and security responsibility'] }
+    ], cost: 'Editors, authors and contributors would be set up either way.' },
+    q5: { intro: 'This decides whether contributors can publish on their own.', opts: [
+      { n: 'Contributors draft, admins approve', pro: ['Editorial control and fewer mistakes', 'Good when contributors are new or part-time'], con: ['Admins become a bottleneck, especially during busy convention weeks'] },
+      { n: 'Contributors publish directly', pro: ['Faster for breaking news', 'Slightly simpler to build, saving about 2–4 hours'], con: ['Errors reach the public site immediately', 'Harder to correct course if a contributor needs coaching'] }
+    ], cost: 'This can be changed later without rebuilding the site.' },
+    q6: { intro: 'There are 545 existing comments.', opts: [
+      { n: 'Keep existing and allow new comments', pro: ['Keeps community discussion on the site'], con: ['About 4–8 more hours ($340–$680 before contingency)', 'Needs ongoing moderation and spam control', 'A third-party comment service may add a fee'] },
+      { n: 'Keep existing, no new comments', pro: ['Preserves history without any moderation work'], con: ['No discussion on the site, so readers use social media instead'] },
+      { n: 'Turn comments off', pro: ['Simplest, fastest and lowest upkeep'], con: ['The 545 old comments are lost unless archived separately'] }
+    ] },
+    q7: { intro: 'The old site holds 19 audio files and a podcast plugin that is switched off.', opts: [
+      { n: 'Keep an archive', pro: ['Preserves the audio'], con: ['About 3–6 more hours ($255–$510 before contingency)', 'Audio files add storage and bandwidth'] },
+      { n: 'Drop it', pro: ['Simplest', 'Audio can live on a podcast service instead'], con: ['Old episodes stop being available on this site'] }
+    ] },
+    q8: { intro: 'A newsletter lets you reach readers directly instead of relying on social media.', opts: [
+      { n: 'Start a new one', pro: ['Direct line to your audience, which you own'], con: ['About 6–12 more hours ($510–$1,020 before contingency)', 'The sending service has its own monthly fee', 'Someone has to write and send it regularly'] },
+      { n: 'Connect an existing list or service', pro: ['Keeps your current subscribers', 'Less setup than starting new'], con: ['We need to know which service and who has access'] },
+      { n: 'No newsletter', pro: ['Nothing to build or maintain'], con: ['No direct way to reach readers outside social media'] }
+    ] },
+    q9: { intro: 'Embedded YouTube videos stream from YouTube, so they cost nothing to host on the site.', opts: [
+      { n: 'We already have a channel', pro: ['Videos and subscribers carry over'], con: ['We need the link, and the channel name may not match Fandomopolis'] },
+      { n: 'Start a new channel named Fandomopolis', pro: ['Matches the new brand everywhere', 'Gives the site fresh content to feature'], con: ['Needs steady video output to be worth featuring', 'Check that the handle is free before announcing it'] }
+    ] },
+    q10: { intro: 'This is about what happens after the site is live.', opts: [
+      { n: 'Monthly maintenance retainer ($170–$340 a month)', pro: ['Updates, small fixes and monitoring are handled', 'Security patches do not get forgotten'], con: ['An ongoing monthly cost'] },
+      { n: 'Build and hand off', pro: ['No monthly cost'], con: ['Someone on your side has to handle updates', 'Fixes later are billed hourly at $85'] }
+    ] }
+  };
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+  function buildInfo(box, d, q) {
+    if (!d) return;
+    box.appendChild(el('p', d.intro));
+    d.opts.forEach(function (o) {
+      box.appendChild(el('h4', o.n));
+      var ul = el('ul');
+      o.pro.forEach(function (t) { ul.appendChild(el('li', 'Good: ' + t)); });
+      o.con.forEach(function (t) { ul.appendChild(el('li', 'Watch for: ' + t)); });
+      box.appendChild(ul);
+    });
+    if (d.cost) box.appendChild(el('p', d.cost, 'note'));
+    var b = el('button', 'Hide this', 'ghost small'); b.type = 'button';
+    b.addEventListener('click', function () {
+      openInfo[q] = false;
+      var sel = form.querySelector('input[name="' + q + '"]:checked');
+      if (sel && sel.value === MORE_VALUE) sel.checked = false;
+      refreshHelp();
+      form.dispatchEvent(new Event('input'));
+    });
+    box.appendChild(b);
+  }
+  function buildHelp() {
+    var sets = form.querySelectorAll('fieldset');
+    for (var i = 0; i < sets.length; i++) {
+      var r = sets[i].querySelector('input[type="radio"]');
+      if (!r) continue;
+      var q = r.name;
+      var box = el('div', '', 'help'); box.setAttribute('data-q', q);
+      var ta = document.createElement('textarea');
+      ta.name = q + '_questions'; ta.id = q + '_questions'; ta.hidden = true;
+      ta.setAttribute('aria-label', 'Your questions'); ta.placeholder = 'What would you like to ask? We will answer before you decide.';
+      var info = el('div', '', 'info'); info.hidden = true;
+      buildInfo(info, INFO[q], q);
+      box.appendChild(ta); box.appendChild(info); sets[i].appendChild(box);
+    }
+    refreshHelp();
+  }
+  function refreshHelp() {
+    var boxes = form.querySelectorAll('.help');
+    for (var i = 0; i < boxes.length; i++) {
+      var q = boxes[i].getAttribute('data-q');
+      var sel = form.querySelector('input[name="' + q + '"]:checked');
+      var v = sel ? sel.value : '';
+      if (v === MORE_VALUE) openInfo[q] = true;
+      boxes[i].querySelector('.info').hidden = !openInfo[q];
+      var ta = boxes[i].querySelector('textarea');
+      ta.hidden = !(v === QUESTIONS_VALUE || ta.value.trim());
+    }
+  }
+  function labelFor(name) {
+    var base = name.replace(/_(note|questions)$/, '');
+    var field = form.querySelector('[name="' + base + '"]');
+    var fs = field && field.closest('fieldset');
+    var lg = fs && fs.querySelector('legend');
+    var title = name === 'respondent' ? 'Name' : name;
+    if (lg) {
+      var t = '';
+      for (var i = 0; i < lg.childNodes.length; i++) {
+        var n = lg.childNodes[i];
+        if (n.nodeType === 3) t += n.textContent;
+        else if (n.nodeType === 1 && n.className === 'qn') t += n.textContent + ' ';
+      }
+      title = t.trim();
+    }
+    if (/_note$/.test(name)) title += ' (note)';
+    if (/_questions$/.test(name)) title += ' (questions)';
+    return title;
+  }
+
+  function asText() {
+    var a = collect(), lines = [];
+    var names = { respondent: 'Name' };
+    for (var k in a) lines.push((names[k] || labelFor(k)) + ': ' + a[k]);
+    return lines.join('\n');
+  }
+
+  
+  var ENDPOINT = "https://script.google.com/macros/s/AKfycbxrej9sWf6uEWQXT-9jc_JhsAsd3F90Cj9Uuay4zQ21OYe6bHn36VLeG2lSl4CKEb4V/exec";
+  var STORE = 'fandomopolis-estimate';
+  var configured = ENDPOINT.indexOf('https://') === 0;
+  var pending = false;
+  var rid = null;
+  try { rid = localStorage.getItem(STORE + '-id'); } catch (e) { rid = null; }
+  if (!rid) {
+    rid = 'r' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    try { localStorage.setItem(STORE + '-id', rid); } catch (e) { /* private window: a new id per visit */ }
+  }
+
+  function draftSave() { try { localStorage.setItem(STORE + '-draft', JSON.stringify(collect())); } catch (e) { /* ignore */ } }
+  function draftLoad() {
+    try {
+      var d = localStorage.getItem(STORE + '-draft');
+      if (d) { populate(JSON.parse(d)); refreshHelp(); return true; }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  async function save() {
+    if (!configured) { setStatus('Saving is not available. Use Copy my answers and email the result.', 'warn'); return; }
+    if (saving) { pending = true; return; }
+    saving = true; dirty = false;
+    setStatus('Saving\u2026');
+    try {
+      var res = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ id: rid, answers: collect() }) });
+      var out = await res.json();
+      if (!out || !out.ok) throw new Error('not saved');
+      setStatus('Saved at ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Your answers have reached Emily. You are done.', 'ok');
+    } catch (e) {
+      dirty = true;
+      setStatus('Could not save. Your answers are still on screen. Try Save now again, or use Copy my answers and email the result.', 'warn');
+    }
+    saving = false;
+    if (pending) { pending = false; scheduleSave(); }
+  }
+
+  function scheduleSave() {
+    clearTimeout(timer);
+    timer = setTimeout(save, 1500);
+  }
+
+  form.addEventListener('input', function () {
+    refreshHelp(); draftSave(); dirty = true;
+    if (configured) { if (saving) pending = true; else scheduleSave(); }
+  });
+  form.addEventListener('submit', function (e) { e.preventDefault(); });
+  document.getElementById('saveBtn').addEventListener('click', function () { clearTimeout(timer); save(); });
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    var text = asText();
+    var fb = document.getElementById('fallback'), ft = document.getElementById('fallbackText');
+    var show = function () { ft.value = text; fb.className = 'show'; ft.focus(); ft.select(); };
+    if (!text) { setStatus('Nothing to copy yet.', 'warn'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { setStatus('Copied. Paste it into an email to Emily and send it. (If you saw "Saved" instead, you do not need to.)', 'ok'); }, show);
+    } else show();
+  });
+
+  buildHelp();
+  if (draftLoad()) setStatus('Your earlier answers on this device are loaded. Click Save now to send them.');
+  else if (!configured) setStatus('Saving is not available. Use Copy my answers and email the result.', 'warn');
+
+</script>
+</body>
+</html>
