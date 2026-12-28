@@ -1,4 +1,19 @@
 ---
+// Availability badge. Until this date it reads "from <date>"; afterwards it reads plain
+// "Available for new projects". The build picks the text, and the inline script below
+// repeats the check in the browser so a page deployed before the date still updates.
+const AVAILABLE_FROM = '2027-01-07';
+const OPEN_TEXT = 'Available for new projects';
+const dateLabel = new Date(`${AVAILABLE_FROM}T00:00:00Z`).toLocaleDateString('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const badgeText = new Date() >= new Date(`${AVAILABLE_FROM}T00:00:00`)
+  ? OPEN_TEXT
+  : `${OPEN_TEXT} from ${dateLabel}`;
+
 // Ember positions: horizontal offset (%), size (px), rise time (s), delay (s).
 const embers = [
   [8, 4, 7, 0], [15, 3, 9, 2], [23, 5, 8, 4], [31, 3, 10, 1], [39, 4, 7.5, 5],
@@ -17,7 +32,9 @@ const embers = [
     </div>
 
     <div class="hero-content">
-      <p class="hero-badge"><span class="dot" aria-hidden="true"></span>Available for new projects from January 7</p>
+      <p class="hero-badge" data-available-from={AVAILABLE_FROM} data-open-text={OPEN_TEXT}>
+        <span class="dot" aria-hidden="true"></span><span class="hero-badge-text">{badgeText}</span>
+      </p>
 
       <p class="hero-eyebrow">EmscapeForge</p>
       <h1 class="hero-title">
@@ -42,6 +59,17 @@ const embers = [
     </div>
   </section>
 </div>
+
+<script is:inline>
+  (function () {
+    var badge = document.querySelector('[data-available-from]');
+    if (!badge) return;
+    var from = new Date(badge.getAttribute('data-available-from') + 'T00:00:00');
+    if (new Date() >= from) {
+      badge.querySelector('.hero-badge-text').textContent = badge.getAttribute('data-open-text');
+    }
+  })();
+</script>
 
 <style lang="scss">
   .hero-outer {
