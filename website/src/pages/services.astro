@@ -206,7 +206,7 @@ import config from '../config';
       font-weight: 700;
       transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 
-      .dark-mode & {
+      :global(.dark-mode) & {
         border-color: rgba(255, 255, 255, 0.14);
       }
 
@@ -304,7 +304,7 @@ import config from '../config';
     border: 1px solid rgba(0, 0, 0, 0.06);
     background-color: rgba(0, 0, 0, 0.01);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-color: rgba(255, 255, 255, 0.08);
       background-color: rgba(255, 255, 255, 0.02);
     }
@@ -329,7 +329,7 @@ import config from '../config';
         border-bottom: 1px solid rgba(0, 0, 0, 0.05);
         line-height: 1.5;
 
-        .dark-mode & {
+        :global(.dark-mode) & {
           border-bottom-color: rgba(255, 255, 255, 0.05);
         }
 
@@ -354,6 +354,12 @@ import config from '../config';
     text-decoration: none;
     transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 
+    // White on the dark-mode primary (#008B8B) is 4.15:1, under the 4.5:1 AA target.
+    :global(.dark-mode) & {
+      background-color: var(--color-secondary);
+      color: #121212;
+    }
+
     b {
       transition: transform var(--transition-fast);
     }
@@ -373,7 +379,7 @@ import config from '../config';
     border-top: 1px solid rgba(0, 0, 0, 0.08);
     margin: 0;
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-top-color: rgba(255, 255, 255, 0.08);
     }
   }
@@ -385,7 +391,7 @@ import config from '../config';
     background-color: rgba(0, 0, 0, 0.02);
     border-radius: var(--border-radius-large);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       background-color: rgba(255, 255, 255, 0.02);
     }
 
@@ -416,6 +422,11 @@ import config from '../config';
       &.primary {
         background-color: var(--color-primary);
         color: white;
+
+        :global(.dark-mode) & {
+          background-color: var(--color-secondary);
+          color: #121212;
+        }
       }
     }
   }
