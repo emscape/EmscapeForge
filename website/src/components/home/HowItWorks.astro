@@ -1,0 +1,139 @@
+---
+const steps = [
+  {
+    title: 'Talk it through',
+    text: 'Tell me what you’re making and who it’s for, and we settle what “done” looks like.',
+  },
+  {
+    title: 'Do the work',
+    text: 'I build, write or edit, and share progress along the way, so there are no surprises.',
+  },
+  {
+    title: 'Hand it over',
+    text: 'You get finished work that’s ready to use, along with what you need to keep it going yourself.',
+  },
+  {
+    title: 'Keep it going',
+    text: 'If you’d rather not handle it yourself, I can maintain it and make changes when you ask, at a rate we agree upon up front.',
+    optional: true,
+  },
+];
+---
+
+<section class="process">
+  <div class="container">
+    <h2>How it works</h2>
+    <ol class="steps">
+      {steps.map((step) => (
+        <li>
+          <h3>
+            {step.title}
+            {step.optional && <span class="tag">Optional</span>}
+          </h3>
+          <p>{step.text}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<style lang="scss">
+  .process {
+    padding: 4rem 0;
+
+    h2 {
+      font-size: 2rem;
+      margin-bottom: 2rem;
+      position: relative;
+      display: inline-block;
+
+      &::after {
+        content: '';
+        position: absolute;
+        bottom: -0.6rem;
+        left: 0;
+        width: 64px;
+        height: 4px;
+        border-radius: 2px;
+        background-color: var(--color-accent);
+      }
+    }
+  }
+
+  .steps {
+    list-style: none;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1.25rem;
+    counter-reset: step;
+
+    @media (max-width: 1000px) {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    @media (max-width: 600px) {
+      grid-template-columns: 1fr;
+    }
+
+    li {
+      counter-increment: step;
+      padding: 1.5rem;
+      border-radius: var(--border-radius-large);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      background-color: rgba(0, 0, 0, 0.02);
+
+      :global(.dark-mode) & {
+        border-color: rgba(255, 255, 255, 0.1);
+        background-color: rgba(255, 255, 255, 0.03);
+      }
+
+      &::before {
+        content: counter(step);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        margin-bottom: 1rem;
+        border-radius: 50%;
+        background-color: var(--color-primary);
+        color: #fff;
+        font-family: var(--font-heading);
+        font-weight: 800;
+
+        // White on the dark-mode primary (#008B8B) is 4.15:1, under the 4.5:1 AA target.
+        :global(.dark-mode) & {
+          background-color: var(--color-secondary);
+          color: #121212;
+        }
+      }
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin: 0 0 0.5rem;
+    }
+
+    .tag {
+      display: inline-block;
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--color-accent);
+      font-family: var(--font-body);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      vertical-align: middle;
+    }
+
+    p {
+      margin: 0;
+      line-height: 1.6;
+      opacity: 0.85;
+    }
+  }
+</style>
