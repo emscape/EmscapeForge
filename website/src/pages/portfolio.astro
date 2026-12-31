@@ -254,7 +254,7 @@ const books = [
     border-radius: var(--border-radius-medium) var(--border-radius-medium) 0 0;
     background-color: rgba(0, 0, 0, 0.04);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       background-color: rgba(255, 255, 255, 0.04);
     }
 
@@ -291,7 +291,7 @@ const books = [
     color: var(--color-text);
     transition: transform var(--transition-default), box-shadow var(--transition-default), border-color var(--transition-default);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-color: rgba(255, 255, 255, 0.08);
     }
 
@@ -349,7 +349,7 @@ const books = [
     color: var(--color-text);
     opacity: 0.8;
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       background-color: rgba(255, 255, 255, 0.08);
     }
   }
@@ -384,7 +384,7 @@ const books = [
     color: var(--color-text);
     transition: transform var(--transition-default), box-shadow var(--transition-default), border-color var(--transition-default);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-color: rgba(255, 255, 255, 0.08);
     }
 
@@ -460,7 +460,7 @@ const books = [
     border-top: 1px solid rgba(0, 0, 0, 0.08);
     margin: 0;
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-top-color: rgba(255, 255, 255, 0.08);
     }
   }

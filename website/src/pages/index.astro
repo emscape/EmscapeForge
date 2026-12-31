@@ -29,7 +29,7 @@ import config from '../config';
     text-align: center;
     background-color: rgba(0, 0, 0, 0.02);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       background-color: rgba(255, 255, 255, 0.02);
     }
 
@@ -63,6 +63,12 @@ import config from '../config';
       &.primary {
         background-color: var(--color-primary);
         color: white;
+
+        // White on the dark-mode primary (#008B8B) is 4.15:1, under the 4.5:1 AA target.
+        :global(.dark-mode) & {
+          background-color: var(--color-secondary);
+          color: #121212;
+        }
       }
     }
   }

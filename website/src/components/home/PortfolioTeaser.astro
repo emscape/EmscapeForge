@@ -97,7 +97,7 @@ const items = [
     color: var(--color-text);
     transition: transform var(--transition-default), box-shadow var(--transition-default), border-color var(--transition-default);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-color: rgba(255, 255, 255, 0.08);
     }
 

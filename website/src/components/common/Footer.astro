@@ -59,7 +59,7 @@ const currentYear = new Date().getFullYear();
     padding: 3rem 0 1.5rem;
     margin-top: 2rem;
     
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-top-color: rgba(255, 255, 255, 0.1);
     }
   }
@@ -144,13 +144,19 @@ const currentYear = new Date().getFullYear();
       background-color: rgba(0, 0, 0, 0.05);
       transition: background-color 0.2s ease;
       
-      .dark-mode & {
+      :global(.dark-mode) & {
         background-color: rgba(255, 255, 255, 0.05);
       }
       
       &:hover {
         background-color: var(--color-primary);
         color: white;
+
+        // White on the dark-mode primary (#008B8B) is 4.15:1, under the 4.5:1 AA target.
+        :global(.dark-mode) & {
+          background-color: var(--color-secondary);
+          color: #121212;
+        }
       }
     }
   }
@@ -166,7 +172,7 @@ const currentYear = new Date().getFullYear();
     // Fade the text color rather than the element, so the link keeps full contrast
     color: color-mix(in srgb, var(--color-text) 70%, transparent);
 
-    .dark-mode & {
+    :global(.dark-mode) & {
       border-top-color: rgba(255, 255, 255, 0.05);
     }
 
