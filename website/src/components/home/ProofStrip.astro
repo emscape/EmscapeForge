@@ -1,8 +1,8 @@
 ---
 const facts = [
-  { value: '10+', label: 'years of experience' },
-  { value: '7', label: 'books edited' },
-  { value: '5', label: 'sites built' },
+  { value: '10+', label: 'years of experience', big: true },
+  { value: 'Enterprise & AI', label: 'documentation, healthcare and regulated industries included' },
+  { value: 'Fiction', label: 'comedy-mystery and coming-of-age novels edited' },
 ];
 ---
 
@@ -11,7 +11,7 @@ const facts = [
     <dl class="facts">
       {facts.map((fact) => (
         <div class="fact">
-          <dt>{fact.value}</dt>
+          <dt class={fact.big ? 'big' : 'text'}>{fact.value}</dt>
           <dd>{fact.label}</dd>
         </div>
       ))}
@@ -29,31 +29,43 @@ const facts = [
     grid-template-columns: repeat(3, 1fr);
     gap: 1rem;
     margin: 0;
-    padding: 1.75rem 1rem;
+
+    @media (max-width: 640px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .fact {
+    padding: 1.5rem 1.25rem;
     border-radius: var(--border-radius-large);
     border: 1px solid rgba(0, 0, 0, 0.08);
     background-color: rgba(0, 0, 0, 0.02);
+    text-align: center;
 
     :global(.dark-mode) & {
       border-color: rgba(255, 255, 255, 0.1);
       background-color: rgba(255, 255, 255, 0.03);
     }
-  }
-
-  .fact {
-    text-align: center;
 
     dt {
       font-family: var(--font-heading);
-      font-size: clamp(2rem, 5vw, 3rem);
       font-weight: 800;
-      line-height: 1;
+      line-height: 1.1;
       color: var(--color-primary);
-      margin-bottom: 0.4rem;
+      margin-bottom: 0.5rem;
 
       // Dark-mode primary (#008B8B) on the dark surface is low contrast; use the lighter aqua.
       :global(.dark-mode) & {
         color: var(--color-secondary);
+      }
+
+      &.big {
+        font-size: clamp(2.2rem, 5vw, 3rem);
+      }
+
+      // The text tiles are phrases, so the type is a little smaller than the number.
+      &.text {
+        font-size: clamp(1.5rem, 3.4vw, 2.1rem);
       }
     }
 
@@ -61,6 +73,7 @@ const facts = [
       margin: 0;
       font-size: 0.95rem;
       font-weight: 600;
+      line-height: 1.5;
       opacity: 0.8;
     }
   }
