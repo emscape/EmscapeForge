@@ -1,0 +1,67 @@
+---
+const facts = [
+  { value: '10+', label: 'years of experience' },
+  { value: '7', label: 'books edited' },
+  { value: '5', label: 'sites built' },
+];
+---
+
+<section class="proof" aria-label="At a glance">
+  <div class="container">
+    <dl class="facts">
+      {facts.map((fact) => (
+        <div class="fact">
+          <dt>{fact.value}</dt>
+          <dd>{fact.label}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<style lang="scss">
+  .proof {
+    padding: 0 0 2.5rem;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin: 0;
+    padding: 1.75rem 1rem;
+    border-radius: var(--border-radius-large);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    background-color: rgba(0, 0, 0, 0.02);
+
+    :global(.dark-mode) & {
+      border-color: rgba(255, 255, 255, 0.1);
+      background-color: rgba(255, 255, 255, 0.03);
+    }
+  }
+
+  .fact {
+    text-align: center;
+
+    dt {
+      font-family: var(--font-heading);
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 800;
+      line-height: 1;
+      color: var(--color-primary);
+      margin-bottom: 0.4rem;
+
+      // Dark-mode primary (#008B8B) on the dark surface is low contrast; use the lighter aqua.
+      :global(.dark-mode) & {
+        color: var(--color-secondary);
+      }
+    }
+
+    dd {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+      opacity: 0.8;
+    }
+  }
+</style>
