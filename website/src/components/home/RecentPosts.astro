@@ -97,7 +97,7 @@ function formatDate(dateInput) {
     padding: 4rem 0;
     background-color: rgba(0, 0, 0, 0.02);
     
-    .dark-mode & {
+    :global(.dark-mode) & {
       background-color: rgba(255, 255, 255, 0.02);
     }
   }
@@ -177,7 +177,7 @@ function formatDate(dateInput) {
       color: var(--color-text);
       opacity: 0.7;
       
-      .dark-mode & {
+      :global(.dark-mode) & {
         background-color: rgba(255, 255, 255, 0.05);
       }
     }

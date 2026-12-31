@@ -157,7 +157,7 @@ const web3formsKey = config.contact.web3formsKey;
       font-family: inherit;
       transition: border-color var(--transition-fast);
 
-      .dark-mode & {
+      :global(.dark-mode) & {
         border-color: rgba(255, 255, 255, 0.15);
       }
 
@@ -194,6 +194,12 @@ const web3formsKey = config.contact.web3formsKey;
     &.primary {
       background-color: var(--color-primary);
       color: white;
+
+      // White on the dark-mode primary (#008B8B) is 4.15:1, under the 4.5:1 AA target.
+      :global(.dark-mode) & {
+        background-color: var(--color-secondary);
+        color: #121212;
+      }
     }
 
     &.secondary {
